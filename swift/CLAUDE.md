@@ -13,7 +13,7 @@ view:
 |---|---|---|
 | EXPLAIN JSON key names (`"Actual Rows"`, `"Hash Cond"`) | `Model` accessors | `PlanNode.outputColumns`, `PlanNode.conditionKeys` |
 | Thresholds that decide severity (`factor >= 10`) | `Analysis` | `ExplainDocument.estimateSeverity(for:)` |
-| Filtering or sorting domain data | `Analysis` | `NodeGuide.search(_:)`, `PlanBreakdown.rows(for:order:)` |
+| Filtering or sorting any collection | `Analysis` / `Model` | `NodeGuide.search(_:)`, `PlanBreakdown.rows(for:order:)`, `MetricGuide.unmodelledFields(of:)`, `ExplainDocument.sortedSettings` |
 | Parsing server output | `Model` | `ServerInfo.shortVersion` |
 | Colour derivation from a palette | `Model` | `Palette.textTertiary`, `Palette.heat(_:)` |
 | Wording that explains a domain concept | `Analysis` | `MetricGuide`, `NodeGuide` |
@@ -50,6 +50,12 @@ catches the mechanical cases.
 
 If a match is a genuine false positive, restructure rather than suppress — the
 check is deliberately unable to be silenced inline.
+
+Note that `.filter` and `.sorted` are flagged **whatever the receiver is
+called**, including a bare `.sorted { … }` continuing a chain from the line
+above. Choosing which elements appear, or in what order, is a decision; a view
+renders the sequence it is handed. Ordering a dictionary counts — a dictionary
+has no order, so somebody has to pick one, and that somebody is the model.
 
 ## One file, one responsibility
 

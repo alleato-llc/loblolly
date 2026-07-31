@@ -256,6 +256,33 @@ struct MetricGuideTests {
         #expect(text.contains("not milliseconds"))
     }
 
+    /// The raw dump and the modelled metrics have to partition the node's keys
+    /// between them. Overlap shows a field twice; a gap loses one silently.
+    @Test("Unmodelled fields are exactly what is not shown elsewhere",
+          arguments: allFixtures)
+    func unmodelledFieldsPartitionTheKeys(name: String) throws {
+        let document = try Fixtures.document(name)
+
+        for node in document.allNodes {
+            let extras = MetricGuide.unmodelledFields(of: node)
+            let keys = extras.map(\.key)
+
+            #expect(keys == keys.sorted(), "\(node.title): raw fields are unordered")
+            #expect(Set(keys).count == keys.count, "\(node.title): duplicate key")
+
+            for key in keys {
+                #expect(!MetricGuide.keysShownElsewhere.contains(key),
+                        "\(node.title): \(key) is already displayed elsewhere")
+                #expect(node.raw[key] != nil)
+            }
+
+            // Nothing Postgres reported may be dropped on the floor.
+            let accounted = Set(keys).union(MetricGuide.keysShownElsewhere)
+            #expect(Set(node.raw.keys).subtracting(accounted).isEmpty,
+                    "\(node.title): reported keys nobody renders")
+        }
+    }
+
     @Test("Tooltip leads with the raw EXPLAIN key")
     func tooltipIncludesRawKey() throws {
         let document = try Fixtures.document("sample-plan-limit")

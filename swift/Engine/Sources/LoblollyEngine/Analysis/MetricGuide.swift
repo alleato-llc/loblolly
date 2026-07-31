@@ -40,6 +40,22 @@ public enum MetricGuide {
         return keys
     }()
 
+    /// Everything EXPLAIN reported for a node that the app does not model, in
+    /// display order.
+    ///
+    /// The complement of `keysShownElsewhere`, so the inspector's raw dump
+    /// never hides what Postgres said and never repeats what it already shows.
+    /// Sorted here rather than at the call site: a dictionary has no order, and
+    /// picking one is a decision, not a rendering step.
+    public static func unmodelledFields(
+        of node: PlanNode
+    ) -> [(key: String, value: JSONValue)] {
+        node.raw
+            .filter { !keysShownElsewhere.contains($0.key) }
+            .sorted { $0.key < $1.key }
+            .map { (key: $0.key, value: $0.value) }
+    }
+
     /// All applicable metrics for a node, in display order.
     public static func metrics(
         for node: PlanNode,

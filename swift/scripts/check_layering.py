@@ -39,9 +39,30 @@ RULES = [
         ),
     ),
     (
-        # Sorting or filtering domain collections. Ordering is an Analysis concern.
-        "Domain data sorted or filtered in a view",
-        re.compile(r"(allNodes|glossary|findings|conditions|metrics)\b.*\.(filter|sorted)\("),
+        # Selecting or ranking within a domain collection. Which rows matter, and
+        # in what order, is an Analysis concern -- the view renders the sequence
+        # it is handed. `[ ({]` so trailing-closure spellings count too:
+        # `findings.filter { ... }` is the idiomatic form and was invisible to
+        # this rule while it only looked for `(`.
+        "Domain data selected or ranked in a view",
+        re.compile(
+            r"(allNodes|glossary|findings|conditions|metrics)\b.*"
+            r"\.(filter|sorted|min|max|first|last|prefix|suffix|reduce|contains|drop(First|Last))"
+            r"[ \t]*[({]"
+        ),
+        None,
+    ),
+    (
+        # `.filter`/`.sorted` anywhere in a view, whatever the receiver is
+        # called. The rule above needs a domain noun on the same line, which
+        # misses both a locally-named binding (`entries`, `extras`) and a
+        # multi-line chain, where the receiver sits on the previous line -- that
+        # is exactly how a `node.raw` filter survived in the inspector. These
+        # two members are narrow enough that a receiver-blind check does not
+        # produce noise: a view has no business reordering or subsetting
+        # anything it is handed, domain data or not.
+        "Collection filtered or sorted in a view",
+        re.compile(r"\.(filter|sorted)[ \t]*[({]"),
         None,
     ),
     (

@@ -44,7 +44,7 @@ struct SummaryTab: View {
                 }
 
                 if let document = model.document, !document.settings.isEmpty {
-                    settingsSection(document.settings)
+                    settingsSection(document.sortedSettings)
                 }
             }
         }
@@ -98,10 +98,10 @@ struct SummaryTab: View {
         .background(theme.color(for: .low).opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
     }
 
-    private func settingsSection(_ settings: [String: String]) -> some View {
+    private func settingsSection(_ settings: [(key: String, value: String)]) -> some View {
         DisclosureGroup("Non-default settings (\(settings.count))") {
             VStack(alignment: .leading, spacing: 3) {
-                ForEach(settings.sorted(by: { $0.key < $1.key }), id: \.key) { key, value in
+                ForEach(settings, id: \.key) { key, value in
                     HStack(alignment: .top) {
                         Text(key)
                             .foregroundStyle(theme.textSecondary)

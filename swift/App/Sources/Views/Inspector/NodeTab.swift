@@ -175,12 +175,9 @@ struct NodeTab: View {
 
     private func rawFields(_ node: PlanNode) -> some View {
         // Anything the app does not model explicitly is still visible here, so
-        // the inspector never hides what Postgres reported. The exclusion set
-        // is derived from MetricKind rather than restated here, so adding a
-        // metric cannot leave a field showing twice or drop one entirely.
-        let extras = node.raw
-            .filter { !MetricGuide.keysShownElsewhere.contains($0.key) }
-            .sorted { $0.key < $1.key }
+        // the inspector never hides what Postgres reported. Which fields those
+        // are, and in what order, is decided by MetricGuide.
+        let extras = MetricGuide.unmodelledFields(of: node)
 
         return DisclosureGroup("All reported fields (\(extras.count))") {
             VStack(alignment: .leading, spacing: 3) {

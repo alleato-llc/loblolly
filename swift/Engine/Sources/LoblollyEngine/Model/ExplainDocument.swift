@@ -72,6 +72,15 @@ public struct ExplainDocument: Sendable, Hashable {
         return totalTime + (planningTime ?? 0)
     }
 
+    /// Non-default settings in a stable order, alphabetical by name.
+    ///
+    /// `settings` is a dictionary and so has no order at all; iterating it
+    /// directly would shuffle the list between runs. Choosing the order is a
+    /// decision, which makes it the model's job rather than the view's.
+    public var sortedSettings: [(key: String, value: String)] {
+        settings.sorted { $0.key < $1.key }.map { (key: $0.key, value: $0.value) }
+    }
+
     /// Nodes ranked by the time spent in the node itself, worst first.
     public var nodesByExclusiveTime: [PlanNode] {
         allNodes

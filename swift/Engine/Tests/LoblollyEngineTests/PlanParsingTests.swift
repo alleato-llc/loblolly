@@ -20,6 +20,20 @@ struct PlanParsingTests {
         #expect(!document.settings.isEmpty)
     }
 
+    /// A dictionary iterates in an arbitrary order that can differ between
+    /// runs, so the settings list needs an order chosen for it or it shuffles.
+    @Test("Settings come back in a stable alphabetical order")
+    func settingsAreOrdered() throws {
+        let document = try Fixtures.document("sample-plan-spill")
+        let sorted = document.sortedSettings
+
+        #expect(sorted.count == document.settings.count)
+        #expect(sorted.map(\.key) == document.settings.keys.sorted())
+        for (key, value) in sorted {
+            #expect(document.settings[key] == value)
+        }
+    }
+
     @Test("Recovers the disk spill that the seed data was designed to produce")
     func detectsExternalSort() throws {
         let document = try Fixtures.document("sample-plan-spill")
