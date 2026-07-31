@@ -14,6 +14,11 @@
 - Shared assets moved to the repo root; the app bundles `../fixtures` and
   `../themes` as folder resources.
 - `scripts/` moved to `swift/scripts/` — both checks are Swift-specific.
+- Both checks rewritten from bash to Python (`check_layering.py`,
+  `check_file_shape.py`), per the repo-wide no-shell-scripts rule. Same limits,
+  same output; the file-shape check was already Python inside a heredoc and is
+  now just a file. Verified against planted violations of all four layering
+  rules and both shape axes, not only against a clean tree.
 
 ### Added
 

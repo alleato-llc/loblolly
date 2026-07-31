@@ -245,8 +245,8 @@ pathology; load them from the **Samples** menu in the query pane.
 
 ```bash
 xcodebuild -project Loblolly.xcodeproj -scheme Loblolly test
-./scripts/check-layering.sh
-./scripts/check-file-shape.sh
+./scripts/check_layering.py
+./scripts/check_file_shape.py
 ```
 
 159 tests run against plan JSON captured from the real container rather than
@@ -275,12 +275,12 @@ guide, the summary and the node card, and the canvas ended up showing a red
 what keeps logic testable — anything in `App/Sources/Views/` is unreachable from the test
 target.
 
-`scripts/check-layering.sh` greps for the mechanical cases and fails on a match.
+`scripts/check_layering.py` scans for the mechanical cases and fails on a match.
 It found two genuine violations the first time it ran.
 
 ### One file, one responsibility
 
-`scripts/check-file-shape.sh` enforces two limits: **no file over 500 lines**,
+`scripts/check_file_shape.py` enforces two limits: **no file over 500 lines**,
 and **no more than 2 primary types once a file passes 300 lines**. Extensions do
 not count, so decomposing one entity across several is fine.
 
@@ -317,7 +317,7 @@ Samples/                plan JSON + curated problem queries
                         (rule-*.json force one diagnostic each)
 Themes/                 the ten bundled palettes
 docker/                 test database: schema, seed, deliberate flaws
-scripts/                check-layering.sh, check-file-shape.sh
+scripts/                check_layering.py, check_file_shape.py
 CLAUDE.md               project rules
 ```
 

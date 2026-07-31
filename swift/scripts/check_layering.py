@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Fails when business logic appears in the view layer.
+
+See CLAUDE.md. Views render; they do not decide. This catches the mechanical
+cases -- domain vocabulary and domain thresholds leaking into SwiftUI -- and is
+deliberately impossible to suppress inline, so a hit means restructure.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+VIEWS = Path(__file__).resolve().parent.parent / "App" / "Sources" / "Views"
+
+RED = "\033[31m"
+GREEN = "\033[32m"
+RESET = "\033[0m"
+
+# Each rule is (description, pattern, exclusion). A line is a violation when it
+# matches `pattern` and does not match `exclusion`.
+RULES = [
+    (
+        # EXPLAIN JSON keys. Views go through Model accessors instead.
+        "EXPLAIN JSON keys referenced in a view",
+        re.compile(r"\.raw\["),
+        None,
+    ),
+    (
+        # Domain thresholds. Views take a Severity, not a number to compare.
+        # Excludes anything on a line that is plainly layout.
+        "Domain threshold compared in a view",
+        re.compile(
+            r"(estimationFactor|actualLoops|planRows|actualRows|share|factor)"
+            r"[^a-zA-Z]*(>=|<=|>|<)[ \t]*[0-9]"
+        ),
+        re.compile(
+            r"font|frame|padding|size:|width|height|spacing|opacity|radius"
+            r"|lineLimit|zoom|scale"
+        ),
+    ),
+    (
+        # Sorting or filtering domain collections. Ordering is an Analysis concern.
+        "Domain data sorted or filtered in a view",
+        re.compile(r"(allNodes|glossary|findings|conditions|metrics)\b.*\.(filter|sorted)\("),
+        None,
+    ),
+    (
+        # Parsing server or plan text.
+        "Server output parsed in a view",
+        re.compile(r"\.(split|components)\(separatedBy|\.split\(separator"),
+        None,
+    ),
+]
+
+
+def violations(pattern, exclusion, root):
+    """Every (path, line number, line) under `root` that trips this rule."""
+    hits = []
+    for path in sorted(root.rglob("*.swift")):
+        for number, line in enumerate(path.read_text().splitlines(), start=1):
+            if pattern.search(line) and not (exclusion and exclusion.search(line)):
+                hits.append((path.relative_to(root.parent.parent.parent), number, line))
+    return hits
+
+
+def main():
+    if not VIEWS.is_dir():
+        print(f"{RED}✘ {VIEWS} not found{RESET}", file=sys.stderr)
+        return 1
+
+    failed = False
+    for description, pattern, exclusion in RULES:
+        hits = violations(pattern, exclusion, VIEWS)
+        if not hits:
+            continue
+        failed = True
+        print(f"\n{RED}✘ {description}{RESET}")
+        for path, number, line in hits:
+            print(f"    {path}:{number}:{line.strip()}")
+
+    if failed:
+        print(
+            f"\n{RED}Layering check failed.{RESET} Move the logic into "
+            "Model/, Analysis/, Layout/ or Query/ — see CLAUDE.md."
+        )
+        return 1
+
+    rel = VIEWS.relative_to(VIEWS.parent.parent.parent)
+    print(f"{GREEN}✔ layering clean{RESET} — no business logic found in {rel}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

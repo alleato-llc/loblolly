@@ -32,8 +32,8 @@ test:
 # Static checks. Both fail the build on a hit and are cheap enough to run every
 # time; see swift/CLAUDE.md for what they enforce and why.
 lint:
-  layering: ./scripts/check-layering.sh
-  fileShape: ./scripts/check-file-shape.sh
+  layering: ./scripts/check_layering.py
+  fileShape: ./scripts/check_file_shape.py
 
 # UNVERIFIED -- shape only. Needs a Developer ID cert imported into an ephemeral
 # keychain, then codesign, dmg, notarise and staple. Filling this in with

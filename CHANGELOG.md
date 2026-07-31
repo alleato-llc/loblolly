@@ -17,6 +17,8 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Changed
 
+- Committed scripts are Python, not shell. Recorded in `CLAUDE.md`.
+
 - Restructured as a monorepo. Implementations live in a directory each
   (`swift/` today); `docker/`, `fixtures/` and `themes/` moved to the root
   because they are the contract between implementations rather than the

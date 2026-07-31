@@ -19,6 +19,14 @@ makes two implementations comparable. Changing them affects every port.
   implementation.
 - **`docker/`** flaws are deliberate. See the README.
 
+## Tooling scripts are Python
+
+No shell scripts. Anything that would have been a `.sh` — checks, generators,
+fixture capture — is a Python 3 file with no third-party dependencies, run
+directly via its shebang. Shell is still fine for a one-off command in a doc or
+a `salpa.yaml` stage; the rule is about committed scripts, which grow, acquire
+error handling, and are worse in bash at every step past the first.
+
 ## Honesty
 
 - Do not invent metrics, benchmarks or timings. If it cannot be measured here,

@@ -40,12 +40,12 @@ logic that cannot be asserted on.
 
 ### Enforcement
 
-`scripts/check-layering.sh` greps `Views/` for the patterns above and fails on a
+`scripts/check_layering.py` scans `Views/` for the patterns above and fails on a
 match. Run it before committing; it is not a substitute for judgement, but it
 catches the mechanical cases.
 
 ```bash
-./scripts/check-layering.sh
+./scripts/check_layering.py
 ```
 
 If a match is a genuine false positive, restructure rather than suppress — the
@@ -53,7 +53,7 @@ check is deliberately unable to be silenced inline.
 
 ## One file, one responsibility
 
-Two limits, checked by `scripts/check-file-shape.sh`:
+Two limits, checked by `scripts/check_file_shape.py`:
 
 1. **No file over 500 lines.**
 2. **No more than 2 primary types once a file is over 300 lines.**
