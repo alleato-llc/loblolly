@@ -149,19 +149,57 @@ struct PaletteDerivationTests {
     /// the awkward ones. Phosphor is nearly monochrome green and Solarized
     /// Light is low-contrast by design, so this is the assertion most likely to
     /// catch a bad derivation.
+    ///
+    /// Measured as WCAG contrast, not as a luminance gap. The gap version of
+    /// this test passed while Solarized Light's tertiary text sat at 1.56:1 --
+    /// which is to say invisible. Rec. 601 differences do not tell you whether
+    /// something can be read; ratios do.
     @Test("Text separates from its background on every palette")
     func textContrast() {
         for palette in Fixtures.palettes() {
-            let gap = abs(palette.textPrimary.luminance - palette.canvasBase.luminance)
-            #expect(gap > 0.25, "\(palette.name): textPrimary vs canvasBase gap \(gap)")
+            let primary = palette.textPrimary.contrast(with: palette.panel)
+            let secondary = palette.textSecondary.contrast(with: palette.panel)
+            let tertiary = palette.textTertiary.contrast(with: palette.panel)
 
-            let secondary = abs(palette.textSecondary.luminance - palette.canvasBase.luminance)
-            #expect(secondary > 0.08, "\(palette.name): textSecondary gap \(secondary)")
+            // 4.5 is the WCAG floor for body text; 3.0 for large or secondary
+            // text. Tertiary is held just under that -- it is the quietest thing
+            // the app draws -- but nowhere near vanishing.
+            #expect(primary >= 4.5, "\(palette.name): textPrimary \(primary)")
+            #expect(secondary >= 3.0, "\(palette.name): textSecondary \(secondary)")
+            #expect(tertiary >= 2.5, "\(palette.name): textTertiary \(tertiary)")
 
-            // Tertiary is quieter than secondary, but must not vanish.
-            let tertiary = abs(palette.textTertiary.luminance - palette.canvasBase.luminance)
-            #expect(tertiary > 0.03, "\(palette.name): textTertiary gap \(tertiary)")
-            #expect(tertiary <= secondary + 0.001, "\(palette.name): tertiary louder than secondary")
+            // The hierarchy has to survive the derivation, or three greys that
+            // mean three different things end up looking like one.
+            #expect(primary > secondary, "\(palette.name): secondary not quieter than primary")
+            #expect(secondary > tertiary, "\(palette.name): tertiary not quieter than secondary")
+
+            // Also readable on the canvas, which is a different surface.
+            #expect(palette.textPrimary.contrast(with: palette.canvasBase) >= 4.5,
+                    "\(palette.name): textPrimary unreadable on the canvas")
+        }
+    }
+
+    /// The breakdown pane draws its labels on top of the heat bars, so the
+    /// palette has to keep that composite readable -- which is the case a
+    /// contrast check against the bare panel misses entirely.
+    @Test("Row text stays readable over a heat bar")
+    func textOverHeatFill() {
+        for palette in Fixtures.palettes() {
+            for impact in stride(from: 0.0, through: 1.0, by: 0.1) {
+                for strength in [Palette.HeatFill.normal, Palette.HeatFill.recessed] {
+                    let fill = palette.heatFill(impact, strength: strength)
+                    let onFill = palette.textSecondary.contrast(with: fill)
+                    #expect(onFill >= 2.3,
+                            "\(palette.name): secondary on heat \(impact) at \(strength) is \(onFill)")
+
+                    let title = palette.textPrimary.contrast(with: fill)
+                    #expect(title >= 4.0,
+                            "\(palette.name): primary on heat \(impact) at \(strength) is \(title)")
+
+                    // A fill that does not tint at all is not a bar.
+                    #expect(fill != palette.panel, "\(palette.name): heat fill is invisible")
+                }
+            }
         }
     }
 

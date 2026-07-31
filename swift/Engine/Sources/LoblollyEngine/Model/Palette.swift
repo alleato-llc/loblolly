@@ -1,84 +1,5 @@
 import Foundation
 
-/// An sRGB colour that round-trips through `"#RRGGBB"` or `"#RRGGBBAA"`.
-///
-/// Ported from the sibling `soroban` project so a theme file written for either
-/// app reads the same way. Deliberately not a SwiftUI `Color`: keeping the model
-/// free of SwiftUI is what lets the derivation below be unit-tested, since the
-/// test target compiles `Model`/`Analysis`/`Layout`/`Query` only.
-public struct HexColor: Codable, Hashable, Sendable {
-    public var red: Double
-    public var green: Double
-    public var blue: Double
-    public var alpha: Double
-
-    public init(red: Double, green: Double, blue: Double, alpha: Double = 1) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.alpha = alpha
-    }
-
-    public init?(hex: String) {
-        var text = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix("#") { text.removeFirst() }
-        guard text.count == 6 || text.count == 8,
-              let value = UInt64(text, radix: 16) else { return nil }
-        let channel: (Int) -> Double = { Double((value >> $0) & 0xFF) / 255 }
-        if text.count == 8 {
-            self.init(red: channel(24), green: channel(16),
-                      blue: channel(8), alpha: channel(0))
-        } else {
-            self.init(red: channel(16), green: channel(8), blue: channel(0))
-        }
-    }
-
-    public init(from decoder: Decoder) throws {
-        let text = try decoder.singleValueContainer().decode(String.self)
-        guard let parsed = HexColor(hex: text) else {
-            throw DecodingError.dataCorrupted(.init(
-                codingPath: decoder.codingPath,
-                debugDescription: "expected #RRGGBB or #RRGGBBAA, got '\(text)'"))
-        }
-        self = parsed
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(hexString)
-    }
-
-    public var hexString: String {
-        let byte: (Double) -> String = { String(format: "%02X", Int(($0 * 255).rounded())) }
-        var text = "#" + byte(red) + byte(green) + byte(blue)
-        if alpha < 1 { text += byte(alpha) }
-        return text
-    }
-
-    /// Perceived brightness, 0...1, using the Rec. 601 weighting.
-    ///
-    /// Used to check that derived colours stay far enough apart to read, which
-    /// is the thing most likely to break on an unusual palette.
-    public var luminance: Double {
-        0.299 * red + 0.587 * green + 0.114 * blue
-    }
-
-    /// Linear interpolation toward another colour. `amount` 0 returns self.
-    public func blended(with other: HexColor, amount: Double) -> HexColor {
-        let t = min(max(amount, 0), 1)
-        return HexColor(
-            red: red + (other.red - red) * t,
-            green: green + (other.green - green) * t,
-            blue: blue + (other.blue - blue) * t,
-            alpha: alpha + (other.alpha - alpha) * t)
-    }
-
-    /// Moves toward black. Used for the canvas vignette.
-    public func darkened(_ amount: Double) -> HexColor {
-        blended(with: HexColor(red: 0, green: 0, blue: 0), amount: amount)
-    }
-}
-
 /// A named colour scheme: the nine semantic roles, and whether it is dark.
 ///
 /// The role set is deliberately identical to `rime::theme::Palette` in the
@@ -143,23 +64,75 @@ extension Palette {
 
     // MARK: Text
 
-    public var textPrimary: HexColor { ink }
-
-    /// `muted` lifted slightly toward `ink`.
+    /// What the three text greys aim for, as WCAG contrast against `panel`.
     ///
-    /// Not `muted` raw: Nord's muted sits only 0.07 luminance above its
-    /// surface, so used unchanged it is barely legible on a panel. A small lift
-    /// clears that without changing the hue the palette intended.
-    public var textSecondary: HexColor { muted.blended(with: ink, amount: 0.20) }
+    /// Targets rather than blend fractions, because a fraction means something
+    /// different on every palette. Secondary and tertiary are additionally
+    /// capped at a fraction of whatever primary actually achieves, so a
+    /// deliberately soft palette keeps its hierarchy instead of having three
+    /// greys collapse onto one value.
+    enum TextContrast {
+        static let primary = 5.5
+        static let secondary = 4.0
+        static let tertiary = 2.8
+        static let secondaryShare = 0.70
+        static let tertiaryShare = 0.50
+    }
 
-    /// Quieter than secondary, expressed as a fraction of the distance back to
-    /// the panel it is drawn on.
+    /// `ink`, pushed away from the panel if the palette does not give it enough
+    /// contrast to read.
     ///
-    /// Deliberately relative to `panel` rather than an absolute step toward
-    /// `bg`. On a palette whose muted already sits near its surface, a fixed
-    /// step toward the background walks straight through the panel and the text
-    /// disappears; scaling by the palette's own contrast cannot.
-    public var textTertiary: HexColor { textSecondary.blended(with: panel, amount: 0.45) }
+    /// A no-op for eight of the ten shipped palettes. Both Solarized variants
+    /// need it: Solarized's body text is base00 against base2, which is 3.6:1 --
+    /// below the 4.5 floor for body text, and the whole hierarchy is derived
+    /// downward from here, so leaving it means everything under it is worse.
+    /// The push is toward black or white, so the hue survives.
+    public var textPrimary: HexColor {
+        let pole = panel.relativeLuminance > 0.18
+            ? HexColor(red: 0, green: 0, blue: 0)
+            : HexColor(red: 1, green: 1, blue: 1)
+        guard ink.contrast(with: panel) < TextContrast.primary else { return ink }
+
+        var low = 0.0
+        var high = 1.0
+        for _ in 0..<24 {
+            let mid = (low + high) / 2
+            if ink.blended(with: pole, amount: mid).contrast(with: panel)
+                < TextContrast.primary {
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        return ink.blended(with: pole, amount: high)
+    }
+
+    /// Supporting text: recedes from primary but stays comfortably readable.
+    public var textSecondary: HexColor {
+        recede(to: TextContrast.secondary, share: TextContrast.secondaryShare)
+    }
+
+    /// The quietest text the app draws -- subjects, units, comments.
+    ///
+    /// Still held above 2.8:1 rather than allowed to fade into the panel.
+    /// `muted` is not used as the starting point: on Nord it sits 0.07 from the
+    /// surface and on Solarized Light it is *lighter* than the ink, so deriving
+    /// downward from it produced text paler than the body copy it was meant to
+    /// sit beneath.
+    public var textTertiary: HexColor {
+        recede(to: TextContrast.tertiary, share: TextContrast.tertiaryShare)
+    }
+
+    /// Walks from `textPrimary` toward the panel until contrast drops to the
+    /// lower of `target` and `share` of what primary manages.
+    private func recede(to target: Double, share: Double) -> HexColor {
+        let primary = textPrimary
+        let ceiling = primary.contrast(with: panel) * share
+        return primary.blended(
+            toward: panel,
+            untilContrast: min(target, ceiling),
+            against: panel)
+    }
 
     // MARK: Severity
 
@@ -196,6 +169,27 @@ extension Palette {
     /// The heat colour at `impact`, 0...1.
     public func heat(_ impact: Double) -> HexColor {
         Self.interpolate(heatStops, at: impact)
+    }
+
+    /// How strongly a heat fill tints the panel it sits on.
+    ///
+    /// The breakdown pane draws text *over* its bars, so the fill has a ceiling:
+    /// past roughly a fifth of the way to full heat, the tint eats enough
+    /// contrast that the labels stop reading on the more saturated palettes.
+    public enum HeatFill {
+        public static let normal = 0.20
+        /// Trivial rows recede further, but stay visible as bars.
+        public static let recessed = 0.12
+    }
+
+    /// A heat bar as an opaque colour: `heat` composited onto the panel.
+    ///
+    /// Returned mixed rather than as a translucent overlay so the contrast of
+    /// whatever is drawn on top is a property of the palette, and therefore
+    /// testable. A view compositing its own alpha puts that decision -- and the
+    /// legibility that depends on it -- somewhere no test can reach.
+    public func heatFill(_ impact: Double, strength: Double = HeatFill.normal) -> HexColor {
+        panel.blended(with: heat(impact), amount: strength)
     }
 
     // MARK: SQL syntax

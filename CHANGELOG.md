@@ -18,6 +18,11 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 ### Changed
 
 - Committed scripts are Python, not shell. Recorded in `CLAUDE.md`.
+- `docs/PALETTE.md` now specifies the text greys as **contrast targets** rather
+  than blend fractions, and documents why: a fraction produces a different
+  amount of contrast on every palette, which is what made Solarized Light
+  unreadable. Also records the rule for text drawn over a tinted fill. A port
+  that copies the old fractions inherits the bug.
 
 - Restructured as a monorepo. Implementations live in a directory each
   (`swift/` today); `docker/`, `fixtures/` and `themes/` moved to the root

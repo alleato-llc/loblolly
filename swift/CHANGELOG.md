@@ -22,6 +22,27 @@
 
 ### Fixed
 
+- Text was unreadable on low-contrast palettes, worst on Solarized Light, where
+  tertiary text sat at 1.56:1 against its panel and the breakdown pane's
+  subjects and durations were effectively invisible. The greys were derived as
+  fixed blend fractions, which yields a different contrast on every palette:
+  secondary ranged from 2.05:1 (Nord) to 7.98:1 (Loblolly Dark). They are now
+  derived by walking toward the panel until a WCAG contrast target is met, so
+  every palette lands at 3.8–4.0 secondary and 2.75–2.8 tertiary. `textPrimary`
+  gains a floor of 5.5:1 — a no-op on eight palettes, and the fix for both
+  Solarized variants, whose `ink` is 3.6:1 and 4.1:1 against their own panel.
+- The palette check that should have caught this measured Rec. 601 luminance
+  *gaps* against a threshold of 0.03, which invisible text passes. It now
+  measures WCAG contrast ratios, asserts the greys stay ordered, and checks the
+  composite of text over a heat bar across the whole ramp.
+- Breakdown rows: the bar is now an opaque `Palette.heatFill` mixed by the
+  model rather than an alpha applied in the view, capped at 20% because past
+  that the tint eats its own labels. Subjects and durations moved from tertiary
+  to secondary, since they sit on that fill. Worst case across all palettes is
+  now 2.38:1 where it was 1.11:1.
+- `Palette.swift` split: `HexColor` moved to its own file. It had grown a third
+  primary type past 300 lines, which the file-shape check caught.
+
 - The inspector's raw-field dump filtered `node.raw` against
   `MetricGuide.keysShownElsewhere` and sorted the result in the view — deciding
   which of Postgres's fields matter, which is analysis. Moved to

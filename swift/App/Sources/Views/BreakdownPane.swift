@@ -182,6 +182,15 @@ private struct BreakdownRowView: View {
 
     private var tint: Color { theme.heat(row.share) }
 
+    /// Opaque, and mixed by the palette rather than by an alpha here: the row's
+    /// text sits on top of this, so how strongly it tints is a legibility
+    /// decision and belongs where it can be tested.
+    private var fill: Color {
+        theme.heatFill(
+            row.share,
+            strength: row.isTrivial ? Palette.HeatFill.recessed : Palette.HeatFill.normal)
+    }
+
     var body: some View {
         label
             .frame(height: 22)
@@ -193,7 +202,7 @@ private struct BreakdownRowView: View {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(tint.opacity(row.isTrivial ? 0.16 : 0.30))
+                            .fill(fill)
                             .frame(width: max(2, geometry.size.width * fraction))
 
                         if isSelected {
@@ -234,9 +243,12 @@ private struct BreakdownRowView: View {
                 // "shop…items" is unreadable, and at depth 4 the indent leaves
                 // little room, so the row is allowed to grow and the pane
                 // scrolls horizontally instead.
+                // Secondary rather than tertiary: this text is drawn over the
+                // heat bar, which spends contrast the panel would otherwise
+                // give it. The quietest grey is for text on a plain surface.
                 Text(subject)
                     .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundStyle(theme.textTertiary)
+                    .foregroundStyle(theme.textSecondary)
                     .fixedSize()
             }
 
@@ -258,7 +270,7 @@ private struct BreakdownRowView: View {
             if hasActuals {
                 Text(Fmt.duration(row.selfTime))
                     .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundStyle(theme.textTertiary)
+                    .foregroundStyle(theme.textSecondary)
                     .frame(width: 52, alignment: .trailing)
             }
         }

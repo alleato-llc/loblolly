@@ -47,26 +47,62 @@ portable.
 |---|---|
 | severity ramp | `success` → `warn` → `warn`/`danger` blend → `danger`; `muted` for info |
 | heat ramp | `muted`+`success` → `success` → `warn` → `danger`, four stops |
+| heat fill | `panel` mixed 20% toward the heat colour (12% when recessed) |
 | canvas vignette | `bg` darkened (more on dark themes, less on light) |
 | panel alt | `surface` blended toward `bg` |
 | card raised | `surface` lifted toward `ink` |
-| secondary text | `muted` lifted 20% toward `ink` |
-| tertiary text | secondary blended 45% back toward `panel` |
+| primary text | `ink`, pushed away from `panel` if it cannot reach 5.5:1 |
+| secondary text | primary receded toward `panel` until 4.0:1 |
+| tertiary text | primary receded toward `panel` until 2.8:1 |
 | syntax | `accent` keyword, `warn` string, `success`+`warn` number, tertiary comment |
 
-## Two derivations that exist because of specific palettes
+## Text greys are derived by contrast, not by ratio
 
-Both were found by testing every shipped palette rather than by inspection, and
-both are worth copying:
+This is the part most worth copying exactly, because the obvious
+implementation is wrong in a way that does not show up until someone picks an
+unusual theme.
+
+Deriving a grey as "45% of the way from the text colour to the panel" produces
+a *different amount of contrast on every palette*, because palettes do not
+start from the same place. The same fraction that reads as pleasantly quiet on
+GitHub Light lands at 1.56:1 on Solarized Light — invisible. Blend fractions
+describe a distance in colour space; legibility is a ratio.
+
+So each grey is derived by walking from the primary text colour toward the
+panel and stopping when WCAG contrast falls to its target: 4.0 for secondary,
+2.8 for tertiary. Each is additionally capped at a fraction of what primary
+actually achieves (70% and 50%), so a deliberately soft palette keeps three
+distinguishable levels rather than collapsing them onto one.
+
+Primary itself is `ink`, but pushed away from the panel toward black or white
+if `ink` cannot manage 5.5:1. This is a no-op for eight of the ten shipped
+palettes and load-bearing for the two Solarized variants, whose body text is
+3.6:1 against their own panel — below the WCAG floor before any derivation
+happens. Pushing toward a pole rather than substituting a colour keeps the
+hue the palette chose.
+
+Measure with WCAG relative luminance (channels linearised, then weighted), not
+a Rec. 601 approximation. Gamma matters: two colours the same Rec. 601 distance
+apart are readable at one end of the range and invisible at the other, which is
+precisely how the bad derivation passed its check.
+
+## Text drawn on top of a fill
+
+Anywhere text sits on a tinted fill — the breakdown pane's bars are the case
+here — the fill has to be derived as an **opaque** colour rather than composited
+by the view as a translucent overlay. Two reasons, and the second is the real
+one: the tint spends contrast the panel would otherwise provide (a 20% heat
+tint costs roughly 1.5:1), and an alpha applied in the view puts the resulting
+legibility somewhere no test can see it.
+
+20% is about the ceiling. Past that the bars start eating their own labels on
+the more saturated palettes.
+
+## One more derivation that exists because of a specific palette
 
 **Numbers are `success` shifted 40% toward `warn`, not `success` itself.**
 Phosphor defines `accent` and `success` as the same green, so keywords and
 numbers would render identically.
-
-**Tertiary text is a fraction of the distance back to the panel, not a fixed
-step toward the background.** Nord's `muted` sits only 0.07 luminance above its
-`surface`; a fixed step walks straight through the panel and the text
-disappears. Scaling by the palette's own contrast cannot.
 
 ## Custom themes
 
@@ -80,7 +116,12 @@ styling justifies refusing to start.
 
 Run against every shipped palette, not a sample:
 
-- text separates from its background by a real luminance margin
+- each text grey meets its contrast target against the panel **and** against
+  the canvas, measured as a WCAG ratio
+- the three greys stay ordered — primary louder than secondary louder than
+  tertiary — so the hierarchy survives the derivation
+- text over a heat fill still clears its target, across the whole 0…1 range of
+  the ramp and both fill strengths
 - the five severity levels are mutually distinct
 - the heat ramp varies across its whole range and its ends differ substantially
 - syntax colours differ from each other and from the panel

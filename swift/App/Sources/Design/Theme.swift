@@ -59,6 +59,11 @@ struct Theme: Equatable, Sendable {
         palette.heat(impact).color
     }
 
+    /// The same tint mixed into the panel, for a fill that carries text.
+    func heatFill(_ impact: Double, strength: Double) -> Color {
+        palette.heatFill(impact, strength: strength).color
+    }
+
     // MARK: - SQL syntax
 
     /// `nil` for token kinds that should keep the editor's default colour.
