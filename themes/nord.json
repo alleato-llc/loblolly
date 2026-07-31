@@ -1,0 +1,13 @@
+{
+  "name": "Nord",
+  "isDark": true,
+  "bg": "#2E3440",
+  "surface": "#3B4252",
+  "ink": "#D8DEE9",
+  "muted": "#4C566A",
+  "hairline": "#434C5E",
+  "accent": "#88C0D0",
+  "success": "#A3BE8C",
+  "warn": "#EBCB8B",
+  "danger": "#BF616A"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "GitHub Light",
+  "isDark": false,
+  "bg": "#F6F8FA",
+  "surface": "#FFFFFF",
+  "ink": "#1F2328",
+  "muted": "#656D76",
+  "hairline": "#D0D7DE",
+  "accent": "#0969DA",
+  "success": "#1A7F37",
+  "warn": "#9A6700",
+  "danger": "#CF222E"
+}

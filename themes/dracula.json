@@ -1,0 +1,13 @@
+{
+  "name": "Dracula",
+  "isDark": true,
+  "bg": "#282A36",
+  "surface": "#3A3C4E",
+  "ink": "#F8F8F2",
+  "muted": "#8A99C4",
+  "hairline": "#4C4F66",
+  "accent": "#BD93F9",
+  "success": "#50FA7B",
+  "warn": "#FFB86C",
+  "danger": "#FF5555"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Neon Nights",
+  "isDark": true,
+  "bg": "#262335",
+  "surface": "#2A2139",
+  "ink": "#F9F2FF",
+  "muted": "#848BBD",
+  "hairline": "#392C55",
+  "accent": "#FF7EDB",
+  "success": "#72F1B8",
+  "warn": "#FEDE5D",
+  "danger": "#FE4450"
+}

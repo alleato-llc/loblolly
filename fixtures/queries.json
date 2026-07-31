@@ -1,0 +1,52 @@
+{
+  "queries": [
+    {
+      "name": "Top products by revenue",
+      "summary": "Parallel hash joins over 1.2M order_items with no index on product_id.",
+      "expect": "Parallel Seq Scan feeding two hash joins; most of the runtime is the scan.",
+      "sql": "SELECT p.name,\n       sum(oi.quantity)                                AS units,\n       sum(oi.quantity * oi.unit_price_cents) / 100.0  AS revenue\nFROM shop.order_items oi\nJOIN shop.products p ON p.product_id = oi.product_id\nJOIN shop.orders   o ON o.order_id   = oi.order_id\nWHERE o.status = 'delivered'\n  AND o.placed_at >= timestamptz '2025-06-01'\nGROUP BY p.name\nORDER BY revenue DESC\nLIMIT 20;"
+    },
+    {
+      "name": "Order totals sorted by customer",
+      "summary": "Aggregates 1.2M rows then sorts 300k of them with work_mem at 4MB.",
+      "expect": "Sort Method: external merge, ~12MB of temp files, temp read/written blocks.",
+      "sql": "SELECT o.customer_id,\n       o.order_id,\n       o.placed_at,\n       sum(oi.quantity * oi.unit_price_cents) AS cents\nFROM shop.orders o\nJOIN shop.order_items oi ON oi.order_id = o.order_id\nGROUP BY o.customer_id, o.order_id, o.placed_at\nORDER BY o.customer_id, o.placed_at;"
+    },
+    {
+      "name": "Verified high ratings",
+      "summary": "shop.reviews is never ANALYZEd, so the planner works from default selectivity.",
+      "expect": "Row estimate off by roughly 60x on the reviews scan.",
+      "sql": "SELECT count(*)\nFROM shop.reviews r\nWHERE r.details->>'verified' = 'true'\n  AND r.rating >= 4;"
+    },
+    {
+      "name": "Refunded orders joined to reviews",
+      "summary": "orders.status has STATISTICS 1 and reviews.customer_id has no index.",
+      "expect": "Underestimated seq scan on orders, then a merge join that emits 500k+ rows.",
+      "sql": "SELECT o.order_id, o.placed_at, r.rating, r.title\nFROM shop.orders o\nJOIN shop.reviews r ON r.customer_id = o.customer_id\nWHERE o.status = 'refunded';"
+    },
+    {
+      "name": "Customer lifetime value",
+      "summary": "Wide join across four tables with a correlated aggregate.",
+      "expect": "Hash aggregate over a deep join tree; several nodes share the runtime.",
+      "sql": "SELECT c.customer_id,\n       c.full_name,\n       c.segment,\n       count(DISTINCT o.order_id)      AS orders,\n       sum(oi.quantity * oi.unit_price_cents) / 100.0 AS lifetime_value\nFROM shop.customers c\nJOIN shop.orders      o  ON o.customer_id = c.customer_id\nJOIN shop.order_items oi ON oi.order_id   = o.order_id\nWHERE c.country = 'US'\n  AND o.status <> 'cancelled'\nGROUP BY c.customer_id, c.full_name, c.segment\nHAVING sum(oi.quantity * oi.unit_price_cents) > 500000\nORDER BY lifetime_value DESC\nLIMIT 50;"
+    },
+    {
+      "name": "Event funnel by month",
+      "summary": "Scans 20 partitions of shop.events; customer_id has no index anywhere.",
+      "expect": "Append over 20 partition scans, then a grouped aggregate.",
+      "sql": "SELECT date_trunc('month', e.occurred_at) AS month,\n       e.kind,\n       count(*)                        AS events,\n       count(DISTINCT e.customer_id)   AS customers\nFROM shop.events e\nWHERE e.occurred_at >= timestamptz '2025-06-01'\n  AND e.kind IN ('add_to_cart', 'checkout_start', 'purchase')\nGROUP BY month, e.kind\nORDER BY month, e.kind;"
+    },
+    {
+      "name": "Recursive category tree",
+      "summary": "Recursive CTE walking the category hierarchy, joined to product counts.",
+      "expect": "Recursive Union with a WorkTable Scan, then a hash join.",
+      "sql": "WITH RECURSIVE tree AS (\n    SELECT category_id, parent_id, name, 0 AS level\n    FROM shop.categories\n    WHERE parent_id IS NULL\n  UNION ALL\n    SELECT c.category_id, c.parent_id, c.name, t.level + 1\n    FROM shop.categories c\n    JOIN tree t ON t.category_id = c.parent_id\n)\nSELECT t.level, t.name, count(p.product_id) AS products\nFROM tree t\nLEFT JOIN shop.products p ON p.category_id = t.category_id\nGROUP BY t.level, t.name\nORDER BY t.level, products DESC;"
+    },
+    {
+      "name": "Full text search on reviews",
+      "summary": "GIN index on body_tsv, but the recheck and heap access still cost.",
+      "expect": "Bitmap Index Scan on the GIN index feeding a Bitmap Heap Scan.",
+      "sql": "SELECT r.review_id, r.rating, r.title, p.name\nFROM shop.reviews r\nJOIN shop.products p ON p.product_id = r.product_id\nWHERE r.body_tsv @@ websearch_to_tsquery('english', 'damaged support')\nORDER BY r.created_at DESC\nLIMIT 100;"
+    }
+  ]
+}

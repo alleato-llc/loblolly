@@ -1,0 +1,322 @@
+import Foundation
+import Observation
+import LoblollyEngine
+
+/// Central state for the window: the query, the plan derived from it, and the
+/// current selection.
+///
+/// Everything downstream of a plan (findings, summary, layout, query links) is
+/// recomputed in one place by `apply(_:)`, so the views never have to know how
+/// or when to derive anything -- they just read.
+@MainActor
+@Observable
+final class AppModel {
+
+    enum RunState: Sendable, Equatable {
+        case idle
+        case running
+        case failed(String)
+
+        var isRunning: Bool { self == .running }
+    }
+
+    // MARK: Query input
+
+    var queryText: String = ""
+
+    // MARK: Derived plan state
+
+    private(set) var document: ExplainDocument?
+    private(set) var findings: [Diagnostic] = []
+    private(set) var summary: PlanSummary?
+    private(set) var layout: PlanLayout = .empty
+    private(set) var linkIndex: QueryLinkIndex = .empty
+    /// Tooltips for the figures shown on each node card, precomputed once per
+    /// plan. The canvas asks for these on every frame, and building the prose
+    /// is string work, so it must not happen during rendering.
+    private(set) var cardTooltips: [Int: [MetricKind: String]] = [:]
+    /// Worst severity attached to each node, for colouring the canvas.
+    private(set) var severityByNode: [Int: Severity] = [:]
+    private(set) var findingsByNode: [Int: [Diagnostic]] = [:]
+    /// The query text the current plan was produced from. Kept separate from
+    /// `queryText` so editing the query does not silently invalidate the links.
+    private(set) var linkedQueryText: String = ""
+
+    // MARK: Selection
+
+    var selectedNodeID: Int? {
+        didSet { recomputeFocus() }
+    }
+    var hoveredNodeID: Int?
+    private(set) var focusedNodeIDs: Set<Int> = []
+
+    // MARK: Connection
+
+    var settings: ConnectionSettings {
+        didSet { persistSettings() }
+    }
+    var password: String = ""
+    var options = ExplainOptions()
+    private(set) var serverInfo: ServerInfo?
+    private(set) var slowQueries: [SlowQuery] = []
+
+    // MARK: Run state
+
+    private(set) var runState: RunState = .idle
+    private(set) var lastRunWasRolledBack = false
+    var samples: [SampleQuery] = []
+
+    private let service = PostgresService()
+    private static let settingsKey = "dev.loblolly.connection"
+
+    // MARK: - Init
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
+           let stored = try? JSONDecoder().decode(ConnectionSettings.self, from: data) {
+            settings = stored
+        } else {
+            settings = .testDatabase
+        }
+        // The bundled test container deliberately never touches the Keychain.
+        //
+        // Its password is a constant sitting in docker-compose.yml, so storing
+        // it buys nothing -- and it costs a lot. Keychain items are bound to
+        // the code identity that created them, this app is ad-hoc signed, and
+        // an ad-hoc signature changes on every rebuild. Reading a stored item
+        // at launch therefore makes macOS prompt for the login keychain
+        // password after each build, which is intolerable in a dev loop.
+        // Real servers still get proper Keychain storage.
+        password = settings.matchesBundledTestDatabase
+            ? ConnectionSettings.testPassword
+            : (PasswordStore.load(account: settings.keychainAccount) ?? "")
+
+        samples = SampleQuery.loadBundled()
+        queryText = samples.first?.sql ?? "SELECT 1;"
+    }
+
+
+    private func persistSettings() {
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: Self.settingsKey)
+        }
+    }
+
+    func savePassword() {
+        // See init: the throwaway test container is never written to the
+        // Keychain. Clear anything an earlier build left behind.
+        guard !settings.matchesBundledTestDatabase else {
+            PasswordStore.delete(account: settings.keychainAccount)
+            return
+        }
+        if password.isEmpty {
+            PasswordStore.delete(account: settings.keychainAccount)
+        } else {
+            PasswordStore.save(password, account: settings.keychainAccount)
+        }
+    }
+
+    // MARK: - Running
+
+    /// Whether running this statement would modify data if it were not rolled
+    /// back. Surfaced in the UI so the safety net is visible, not implicit.
+    var statementIsMutating: Bool {
+        SQLInspector.classify(queryText).isMutating
+    }
+
+    func runExplain() async {
+        guard !runState.isRunning else { return }
+        let sql = queryText
+        guard !sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            runState = .failed("There is no query to run.")
+            return
+        }
+
+        runState = .running
+        do {
+            let json = try await service.explain(
+                sql: sql,
+                options: options,
+                settings: settings,
+                password: password.isEmpty ? nil : password)
+            let parsed = try ExplainParser.parse(json: json, query: sql)
+            apply(parsed, queryText: sql)
+            lastRunWasRolledBack = options.analyze
+            runState = .idle
+        } catch {
+            runState = .failed(describe(error))
+        }
+    }
+
+    func testConnection() async {
+        runState = .running
+        do {
+            serverInfo = try await service.testConnection(
+                settings, password: password.isEmpty ? nil : password)
+            runState = .idle
+        } catch {
+            serverInfo = nil
+            runState = .failed(describe(error))
+        }
+    }
+
+    func loadSlowQueries() async {
+        do {
+            slowQueries = try await service.slowQueries(
+                settings: settings, password: password.isEmpty ? nil : password)
+        } catch {
+            runState = .failed(describe(error))
+        }
+    }
+
+    /// Loads a plan the user pasted or opened from disk.
+    func loadPlan(json: String, query: String? = nil) {
+        do {
+            let parsed = try ExplainParser.parse(json: json, query: query ?? queryText)
+            apply(parsed, queryText: query ?? queryText)
+            lastRunWasRolledBack = false
+            runState = .idle
+        } catch {
+            runState = .failed(describe(error))
+        }
+    }
+
+    func clearError() {
+        if case .failed = runState { runState = .idle }
+    }
+
+    // MARK: - Deriving everything from a plan
+
+    private func apply(_ document: ExplainDocument, queryText: String) {
+        self.document = document
+        let findings = DiagnosticEngine.analyze(document)
+        self.findings = findings
+
+        var byNode: [Int: [Diagnostic]] = [:]
+        var severities: [Int: Severity] = [:]
+        for finding in findings {
+            guard let nodeID = finding.nodeID else { continue }
+            byNode[nodeID, default: []].append(finding)
+            severities[nodeID] = max(severities[nodeID] ?? .info, finding.severity)
+        }
+        findingsByNode = byNode
+        severityByNode = severities
+
+        // Only the metrics a card can display; the inspector builds its own
+        // full set on demand for the single selected node.
+        let cardKinds: [MetricKind] = [
+            .selfTime, .rowsProduced, .totalRows,
+            .estimatedCost, .estimatedRows, .estimateError,
+        ]
+        cardTooltips = Dictionary(
+            uniqueKeysWithValues: document.allNodes.map { node in
+                let entries = cardKinds.compactMap { kind -> (MetricKind, String)? in
+                    guard let presented = MetricGuide.present(kind, for: node, in: document)
+                    else { return nil }
+                    return (kind, presented.tooltip)
+                }
+                return (node.id, Dictionary(uniqueKeysWithValues: entries))
+            })
+
+        summary = PlanSummary.build(document: document, findings: findings)
+        layout = PlanLayoutEngine.layout(document)
+        linkedQueryText = queryText
+        linkIndex = queryText.isEmpty
+            ? .empty
+            : QueryLinkIndex.build(document: document, query: queryText)
+
+        selectedNodeID = nil
+        hoveredNodeID = nil
+        recomputeFocus()
+    }
+
+    // MARK: - Selection and focus
+
+    /// The set of nodes that stay in focus: the selected node, its ancestors,
+    /// and its whole subtree. That is exactly the data path that produces the
+    /// selected node's output, which is what a person is asking about when they
+    /// click one.
+    private func recomputeFocus() {
+        guard let document, let selected = selectedNodeID else {
+            focusedNodeIDs = []
+            return
+        }
+        var focused = Set(document.root.ancestryPath(to: selected) ?? [])
+        if let node = document.root.node(withID: selected) {
+            focused.formUnion(node.flattened.map(\.id))
+        }
+        focusedNodeIDs = focused
+    }
+
+    func focusState(for nodeID: Int) -> NodeFocus {
+        guard selectedNodeID != nil else { return .neutral }
+        if nodeID == selectedNodeID { return .selected }
+        return focusedNodeIDs.contains(nodeID) ? .related : .receded
+    }
+
+    func severity(for nodeID: Int) -> Severity? {
+        severityByNode[nodeID]
+    }
+
+    func tooltips(for node: PlanNode) -> [MetricKind: String] {
+        cardTooltips[node.id] ?? [:]
+    }
+
+    func node(_ id: Int) -> PlanNode? {
+        document?.root.node(withID: id)
+    }
+
+    var selectedNode: PlanNode? {
+        selectedNodeID.flatMap { node($0) }
+    }
+
+    /// Selects whichever node claims the given offset in the query text. When
+    /// several nodes share a name, prefers the one doing the most work.
+    func selectNode(atQueryOffset offset: Int) {
+        let candidates = linkIndex.nodes(at: offset)
+        guard let document, !candidates.isEmpty else { return }
+        let best = candidates
+            .compactMap { document.root.node(withID: $0) }
+            .max { document.impact(of: $0) < document.impact(of: $1) }
+        selectedNodeID = best?.id ?? candidates.first
+    }
+
+    /// Query ranges to highlight for the current selection or hover, each
+    /// tagged with how strongly it belongs to the node.
+    var highlightedQueryRanges: [LinkedRange] {
+        // Selection wins over hover, not the other way round. Hover is a
+        // preview for when nothing is committed yet; once a node has been
+        // clicked the highlight has to stay put, or moving the pointer toward
+        // the editor swaps it for whatever card it crosses on the way. It also
+        // keeps this in step with the inspector, which follows selection only.
+        guard let target = selectedNodeID ?? hoveredNodeID else { return [] }
+        return linkIndex.ranges(for: target)
+    }
+
+    /// True when the query has been edited since the plan was produced, so the
+    /// links no longer necessarily line up.
+    var queryDivergedFromPlan: Bool {
+        document != nil && queryText != linkedQueryText
+    }
+
+    // MARK: - Errors
+
+    private func describe(_ error: Error) -> String {
+        if let parseError = error as? ExplainParseError {
+            return parseError.errorDescription ?? "\(parseError)"
+        }
+        if let serviceError = error as? PostgresServiceError {
+            return serviceError.errorDescription ?? "\(serviceError)"
+        }
+        // PostgresNIO surfaces server errors with a lot of connection detail;
+        // the message field is the part a person needs.
+        let text = String(describing: error)
+        if let range = text.range(of: "message: \"") {
+            let rest = text[range.upperBound...]
+            if let end = rest.firstIndex(of: "\"") {
+                return String(rest[..<end])
+            }
+        }
+        return error.localizedDescription
+    }
+}

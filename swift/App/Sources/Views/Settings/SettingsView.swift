@@ -1,0 +1,19 @@
+import SwiftUI
+import LoblollyEngine
+
+/// The Settings window.
+///
+/// The connection form is also presented on its own as a sheet from the
+/// toolbar, so it stays a separate view rather than being inlined here.
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            ConnectionSettingsView()
+                .tabItem { Label("Connection", systemImage: "server.rack") }
+
+            ThemeSettingsView()
+                .tabItem { Label("Theme", systemImage: "paintpalette") }
+        }
+        .frame(width: 560, height: 620)
+    }
+}

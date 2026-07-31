@@ -1,0 +1,52 @@
+# Release lifecycle for the SWIFT implementation, in the shape salpa
+# (github.com/alleato-llc/salpa) expects. Stages run with cwd = swift/ so the
+# apple recipe finds project.yml and Loblolly.xcodeproj.
+#
+# HONEST STATUS: only the `test` stage below has been run. There is no CI wired
+# to this repo yet and no signing identity, so `build` and `publish` describe
+# the intended shape rather than something verified. Treat them as a starting
+# point to correct when CI is set up, not as working configuration.
+#
+# The app is currently ad-hoc signed (CODE_SIGN_IDENTITY: "-" in project.yml).
+# Real distribution needs a Developer ID certificate and notarisation
+# credentials, neither of which exists here.
+
+ecosystem: apple
+product: Loblolly
+version: git # next semver from tags + #major/#minor in the head commit
+
+# VERIFIED. Two suites because they run differently, not because they test
+# different things:
+#
+#   engine   the whole analysis suite as a plain SwiftPM package. No Xcode, no
+#            simulator, no window server. This is the one that matters -- it
+#            passing is what proves Model/Analysis/Layout/Query really are
+#            Foundation-only.
+#   app      builds the SwiftUI target so a compile break in the UI is caught.
+#            It has no tests of its own: everything testable lives in the
+#            engine by design.
+test:
+  engine: swift test --package-path Engine
+  app: xcodebuild -project Loblolly.xcodeproj -scheme Loblolly -configuration Debug build
+
+# Static checks. Both fail the build on a hit and are cheap enough to run every
+# time; see swift/CLAUDE.md for what they enforce and why.
+lint:
+  layering: ./scripts/check-layering.sh
+  fileShape: ./scripts/check-file-shape.sh
+
+# UNVERIFIED -- shape only. Needs a Developer ID cert imported into an ephemeral
+# keychain, then codesign, dmg, notarise and staple. Filling this in with
+# plausible-looking values that have never run would be worse than leaving the
+# gap visible.
+build:
+  configuration: Release
+  scheme: Loblolly
+  # signing: TODO -- requires BUILD_CERTIFICATE_BASE64 / P12_PASSWORD
+  # notarize: TODO -- requires APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID
+
+# UNVERIFIED -- shape only.
+publish:
+  # github release with Loblolly-<ver>.dmg and a versionless Loblolly.dmg
+  # (the stable "latest" download)
+  target: github

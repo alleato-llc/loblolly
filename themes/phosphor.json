@@ -1,0 +1,13 @@
+{
+  "name": "Phosphor",
+  "isDark": true,
+  "bg": "#040805",
+  "surface": "#0A140B",
+  "ink": "#3DF06A",
+  "muted": "#1F8A3A",
+  "hairline": "#123A1E",
+  "accent": "#5DFF8A",
+  "success": "#5DFF8A",
+  "warn": "#D6C34A",
+  "danger": "#FF5C5C"
+}

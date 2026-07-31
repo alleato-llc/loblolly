@@ -1,0 +1,13 @@
+{
+  "name": "Loblolly Dark",
+  "isDark": true,
+  "bg": "#0E1116",
+  "surface": "#161A21",
+  "ink": "#E8ECF3",
+  "muted": "#98A1B0",
+  "hairline": "#2A303B",
+  "accent": "#64A0FF",
+  "success": "#5AB9F5",
+  "warn": "#F5C544",
+  "danger": "#FF4E6A"
+}

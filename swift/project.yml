@@ -1,0 +1,91 @@
+name: Loblolly
+
+options:
+  bundleIdPrefix: dev.loblolly
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+packages:
+  LoblollyEngine:
+    path: Engine
+  PostgresNIO:
+    url: https://github.com/vapor/postgres-nio.git
+    from: 1.33.1
+
+targets:
+  Loblolly:
+    type: application
+    platform: macOS
+    sources:
+      - path: App/Sources
+        excludes:
+          - "**/.DS_Store"
+      # Folder references, copied into Resources/ as directories. Must be
+      # declared under `sources` with an explicit build phase -- a top-level
+      # `resources:` key is not something XcodeGen understands, and it is
+      # ignored without warning.
+      #
+      # They live at the repo root, not inside swift/, because any future
+      # implementation needs them byte-identical. XcodeGen resolves the ../
+      # paths relative to this file.
+      - path: ../fixtures
+        type: folder
+        buildPhase: resources
+      - path: ../themes
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: LoblollyEngine
+        product: LoblollyEngine
+      - package: PostgresNIO
+        product: PostgresNIO
+    info:
+      path: App/Resources/Info.plist
+      properties:
+        CFBundleName: Loblolly
+        CFBundleDisplayName: Loblolly
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSApplicationCategoryType: public.app-category.developer-tools
+        LSMinimumSystemVersion: "14.0"
+        NSHumanReadableCopyright: ""
+        NSSupportsAutomaticTermination: true
+        NSSupportsSuddenTermination: true
+    entitlements:
+      path: App/Resources/Loblolly.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.files.user-selected.read-write: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.loblolly.Loblolly
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        ENABLE_HARDENED_RUNTIME: true
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        ENABLE_USER_SCRIPT_SANDBOXING: true
+        DEAD_CODE_STRIPPING: true
+        SWIFT_EMIT_LOC_STRINGS: false
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+
+schemes:
+  Loblolly:
+    build:
+      targets:
+        Loblolly: all
+    run:
+      config: Debug
+    archive:
+      config: Release

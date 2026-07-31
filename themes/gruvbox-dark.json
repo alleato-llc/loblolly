@@ -1,0 +1,13 @@
+{
+  "name": "Gruvbox Dark",
+  "isDark": true,
+  "bg": "#282828",
+  "surface": "#3C3836",
+  "ink": "#EBDBB2",
+  "muted": "#A89984",
+  "hairline": "#504945",
+  "accent": "#FABD2F",
+  "success": "#B8BB26",
+  "warn": "#FE8019",
+  "danger": "#FB4934"
+}

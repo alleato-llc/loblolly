@@ -1,0 +1,41 @@
+# Loblolly — repo-wide rules
+
+Rules that apply everywhere. Implementation-specific rules live with the
+implementation: see [`swift/CLAUDE.md`](swift/CLAUDE.md).
+
+## The shared assets are a contract
+
+`docker/`, `fixtures/` and `themes/` sit at the repo root because they are what
+makes two implementations comparable. Changing them affects every port.
+
+- **`fixtures/plans/*.json`** is real `EXPLAIN (ANALYZE, BUFFERS, VERBOSE,
+  SETTINGS, FORMAT JSON)` output captured from the container, not hand-written.
+  Add a fixture by capturing one, not by editing JSON. The exceptions are the
+  handful of rule tests whose condition cannot be forced locally — a stale
+  visibility map, a trigger, a cold cache — and those say so at the point of
+  use.
+- **`themes/*.json`** is the palette format, shared with the sibling `soroban`
+  project. Nine semantic roles plus `isDark`; everything else is derived by the
+  implementation.
+- **`docker/`** flaws are deliberate. See the README.
+
+## Honesty
+
+- Do not invent metrics, benchmarks or timings. If it cannot be measured here,
+  leave it out.
+- Be direct about limitations rather than working around them in prose.
+- When a check or a test cannot verify something, say so rather than implying
+  it passed.
+
+## Changelog
+
+Route by what was touched: a change confined to one implementation goes in that
+implementation's `CHANGELOG.md`; anything affecting the shared assets, the docs,
+or a cross-implementation decision goes in the root `CHANGELOG.md`. Record a
+cross-cutting decision once and point at it, rather than duplicating the
+reasoning into each implementation.
+
+## Scope
+
+- Keep changes to what was asked.
+- Do not add dependencies without asking.

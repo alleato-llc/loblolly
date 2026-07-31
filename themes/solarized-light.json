@@ -1,0 +1,13 @@
+{
+  "name": "Solarized Light",
+  "isDark": false,
+  "bg": "#FDF6E3",
+  "surface": "#EEE8D5",
+  "ink": "#657B83",
+  "muted": "#93A1A1",
+  "hairline": "#EEE8D5",
+  "accent": "#268BD2",
+  "success": "#859900",
+  "warn": "#B58900",
+  "danger": "#DC322F"
+}
