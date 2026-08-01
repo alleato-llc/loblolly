@@ -72,6 +72,18 @@ judge.
 **Estimation error is per-loop.** `Plan Rows` and `Actual Rows` are both
 per-iteration figures. Neither is scaled by loops before comparing.
 
+**Query links are offsets, so they expire.** The plan↔SQL mapping is character
+ranges into one exact string. The moment the query changes they address text
+that has moved, and applying them anyway highlights half-tokens and empty
+spans. Make the link index carry the text it was built from and return nothing
+for any other — a rule that lives in the type is one a caller cannot forget.
+
+**A saved plan needs its query.** Half of what the tool shows comes from the
+pairing, so a plan saved alone reopens linked to whatever is in the editor.
+Store the statement under the top-level `Query Text` key: that is what
+`auto_explain` writes, so saved files are shaped like plans Postgres itself
+produces, and `auto_explain` output opens with its query already attached.
+
 ## Diagnostics
 
 Seventeen rules, ranked by severity (`info`, `low`, `moderate`, `high`,

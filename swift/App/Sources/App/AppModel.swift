@@ -41,6 +41,12 @@ final class AppModel {
     /// The query text the current plan was produced from. Kept separate from
     /// `queryText` so editing the query does not silently invalidate the links.
     private(set) var linkedQueryText: String = ""
+    /// The plan exactly as Postgres returned it, kept so it can be saved
+    /// byte-for-byte rather than reconstructed from the parsed model.
+    private(set) var planJSON: String?
+
+    /// Whether there is anything on screen that discarding would lose.
+    var hasResults: Bool { document != nil }
 
     // MARK: Selection
 
@@ -140,7 +146,7 @@ final class AppModel {
                 settings: settings,
                 password: password.isEmpty ? nil : password)
             let parsed = try ExplainParser.parse(json: json, query: sql)
-            apply(parsed, queryText: sql)
+            apply(parsed, queryText: sql, json: json)
             lastRunWasRolledBack = options.analyze
             runState = .idle
         } catch {
@@ -170,15 +176,68 @@ final class AppModel {
     }
 
     /// Loads a plan the user pasted or opened from disk.
+    ///
+    /// A saved plan carries the statement it came from, so it brings its own
+    /// query rather than being linked against whatever is in the editor -- see
+    /// `PlanArchive`. Only a plan with no embedded statement falls back to the
+    /// editor's text.
     func loadPlan(json: String, query: String? = nil) {
+        let embedded = PlanArchive.queryText(in: json)
+        let text = query ?? embedded ?? queryText
         do {
-            let parsed = try ExplainParser.parse(json: json, query: query ?? queryText)
-            apply(parsed, queryText: query ?? queryText)
+            let parsed = try ExplainParser.parse(json: json, query: text)
+            if embedded != nil, query == nil {
+                queryText = text
+            }
+            apply(parsed, queryText: text, json: json)
             lastRunWasRolledBack = false
             runState = .idle
         } catch {
             runState = .failed(describe(error))
         }
+    }
+
+    // MARK: - Replacing and saving results
+
+    /// Loads a sample, discarding whatever is on screen.
+    ///
+    /// The results are dropped rather than left in place: they describe the
+    /// previous statement, and a plan shown next to a query it did not come
+    /// from is worse than no plan -- every figure in the inspector invites
+    /// being read against the wrong text.
+    func loadSample(_ sample: SampleQuery) {
+        queryText = sample.sql
+        clearResults()
+    }
+
+    /// Drops the plan and everything derived from it, keeping the query.
+    func clearResults() {
+        document = nil
+        planJSON = nil
+        findings = []
+        summary = nil
+        layout = .empty
+        linkIndex = .empty
+        linkedQueryText = ""
+        cardTooltips = [:]
+        severityByNode = [:]
+        findingsByNode = [:]
+        selectedNodeID = nil
+        hoveredNodeID = nil
+        lastRunWasRolledBack = false
+        recomputeFocus()
+    }
+
+    /// The current plan as a self-contained document: the plan JSON with the
+    /// statement embedded, so reopening it restores the pairing.
+    func archivedPlan() -> String? {
+        guard let planJSON else { return nil }
+        return try? PlanArchive.archive(planJSON: planJSON, query: linkedQueryText)
+    }
+
+    /// A filename for the save panel, derived from the plan itself.
+    var suggestedPlanFilename: String {
+        document.map(PlanArchive.suggestedFilename(for:)) ?? "explain-plan.json"
     }
 
     func clearError() {
@@ -187,8 +246,9 @@ final class AppModel {
 
     // MARK: - Deriving everything from a plan
 
-    private func apply(_ document: ExplainDocument, queryText: String) {
+    private func apply(_ document: ExplainDocument, queryText: String, json: String) {
         self.document = document
+        self.planJSON = json
         let findings = DiagnosticEngine.analyze(document)
         self.findings = findings
 
@@ -273,7 +333,7 @@ final class AppModel {
     /// Selects whichever node claims the given offset in the query text. When
     /// several nodes share a name, prefers the one doing the most work.
     func selectNode(atQueryOffset offset: Int) {
-        let candidates = linkIndex.nodes(at: offset)
+        let candidates = linkIndex.nodes(at: offset, in: queryText)
         guard let document, !candidates.isEmpty else { return }
         let best = candidates
             .compactMap { document.root.node(withID: $0) }
@@ -289,8 +349,12 @@ final class AppModel {
         // clicked the highlight has to stay put, or moving the pointer toward
         // the editor swaps it for whatever card it crosses on the way. It also
         // keeps this in step with the inspector, which follows selection only.
+        // Passing the *current* text is what makes an edited query safe: the
+        // index holds offsets into the text it was built from and returns
+        // nothing for any other, rather than painting spans over characters
+        // that have since moved.
         guard let target = selectedNodeID ?? hoveredNodeID else { return [] }
-        return linkIndex.ranges(for: target)
+        return linkIndex.ranges(for: target, in: queryText)
     }
 
     /// True when the query has been edited since the plan was produced, so the

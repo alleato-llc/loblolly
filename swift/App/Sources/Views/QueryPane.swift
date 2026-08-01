@@ -7,6 +7,10 @@ struct QueryPane: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
 
+    /// Set while the user is being asked what to do with the results the
+    /// incoming sample would replace. Nil the rest of the time.
+    @State private var sampleAwaitingConfirmation: SampleQuery?
+
     var body: some View {
         @Bindable var model = model
 
@@ -18,18 +22,32 @@ struct QueryPane: View {
                 text: $model.queryText,
                 highlightRanges: model.highlightedQueryRanges,
                 isEditable: !model.runState.isRunning,
-                onCaretMove: { offset in
-                    // Only follow the caret into the plan when the text still
-                    // matches the plan; otherwise the ranges are stale.
-                    guard !model.queryDivergedFromPlan else { return }
-                    model.selectNode(atQueryOffset: offset)
-                })
+                // Following the caret into the plan is safe on an edited query:
+                // the link index answers only for the text it was built from.
+                onCaretMove: { model.selectNode(atQueryOffset: $0) })
                 .background(theme.panel)
 
             Divider()
             footer
         }
         .background(theme.panel)
+        .confirmationDialog(
+            "Replace the current plan?",
+            isPresented: .init(
+                get: { sampleAwaitingConfirmation != nil },
+                set: { if !$0 { sampleAwaitingConfirmation = nil } }),
+            presenting: sampleAwaitingConfirmation
+        ) { sample in
+            Button("Save Plan…") {
+                if savePlan() { model.loadSample(sample) }
+            }
+            Button("Discard", role: .destructive) { model.loadSample(sample) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Loading a different query clears the plan on screen. "
+                 + "Saving keeps the plan and its query together in one file, "
+                 + "which you can reopen later.")
+        }
     }
 
     // MARK: - Header
@@ -53,7 +71,12 @@ struct QueryPane: View {
         Menu {
             ForEach(model.samples) { sample in
                 Button {
-                    model.queryText = sample.sql
+                    // Only worth asking when there is something to lose.
+                    if model.hasResults {
+                        sampleAwaitingConfirmation = sample
+                    } else {
+                        model.loadSample(sample)
+                    }
                 } label: {
                     Text(sample.name)
                     Text(sample.summary)
@@ -83,6 +106,26 @@ struct QueryPane: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .help("Load a plan produced elsewhere")
+    }
+
+    /// Writes the current plan out. Returns false if the user backed out or the
+    /// write failed, so the caller can leave the results where they are rather
+    /// than discarding something that was never saved.
+    private func savePlan() -> Bool {
+        guard let contents = model.archivedPlan() else { return false }
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = model.suggestedPlanFilename
+        panel.message = "The query is saved with the plan, so links still work when you reopen it"
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+
+        do {
+            try contents.write(to: url, atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func openPlanFile() {

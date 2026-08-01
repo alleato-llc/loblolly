@@ -112,7 +112,7 @@ struct QueryLinkingTests {
         let scans = document.allNodes.filter { $0.kind.isScan && $0.relationName != nil }
         #expect(!scans.isEmpty)
         for scan in scans {
-            #expect(!index.ranges(for: scan.id).isEmpty,
+            #expect(!index.ranges(for: scan.id, in: Self.misestimateSQL).isEmpty,
                     "\(scan.nodeType) on \(scan.relationName ?? "?") was not linked")
         }
     }
@@ -128,7 +128,7 @@ struct QueryLinkingTests {
         #expect(aliasRange.location != NSNotFound)
         let offsetOfAlias = NSMaxRange(aliasRange) - 1
 
-        let hits = index.nodes(at: offsetOfAlias)
+        let hits = index.nodes(at: offsetOfAlias, in: Self.misestimateSQL)
         #expect(!hits.isEmpty)
 
         // Whatever it resolves to must be a node that reads `reviews`.
@@ -140,8 +140,34 @@ struct QueryLinkingTests {
     func missesAreEmpty() throws {
         let document = try Fixtures.document("sample-plan-misestimate")
         let index = QueryLinkIndex.build(document: document, query: Self.misestimateSQL)
-        #expect(index.nodes(at: 0).isEmpty)          // "SELECT"
-        #expect(index.nodes(at: 100_000).isEmpty)    // past the end
+        #expect(index.nodes(at: 0, in: Self.misestimateSQL).isEmpty)          // "SELECT"
+        #expect(index.nodes(at: 100_000, in: Self.misestimateSQL).isEmpty)    // past the end
+    }
+
+    /// Every range in the index is a character offset. Ask for them against a
+    /// query that has since been edited and they address text that has moved --
+    /// which is how loading a second sample while a plan was on screen ended up
+    /// highlighting `c.cust`, a bare `AS`, and a couple of empty spans. The
+    /// index refuses instead.
+    @Test("An index answers only for the text it was built from")
+    func staleQueryYieldsNothing() throws {
+        let document = try Fixtures.document("sample-plan-misestimate")
+        let index = QueryLinkIndex.build(document: document, query: Self.misestimateSQL)
+
+        let linked = try #require(index.linkedNodeIDs.first)
+        #expect(!index.ranges(for: linked, in: Self.misestimateSQL).isEmpty)
+        #expect(index.matches(Self.misestimateSQL))
+
+        // A different statement entirely: what loading another sample does.
+        #expect(!index.matches(Self.limitSQL))
+        #expect(index.ranges(for: linked, in: Self.limitSQL).isEmpty)
+        #expect(index.nodes(at: 30, in: Self.limitSQL).isEmpty)
+
+        // And a single edited character, which is the subtler case: the text
+        // still looks right, so nothing else would notice.
+        let edited = Self.misestimateSQL + " "
+        #expect(!index.matches(edited))
+        #expect(index.ranges(for: linked, in: edited).isEmpty)
     }
 
     @Test("Distinguishes two aliases of the same table in a self-join")
@@ -168,8 +194,8 @@ struct QueryLinkingTests {
 
         // Compare only the relation role: both scans legitimately reference
         // the same columns, so their condition/output ranges do overlap.
-        let rangesA = index.ranges(for: scanA.id).filter { $0.role == .relation }
-        let rangesB = index.ranges(for: scanB.id).filter { $0.role == .relation }
+        let rangesA = index.ranges(for: scanA.id, in: sql).filter { $0.role == .relation }
+        let rangesB = index.ranges(for: scanB.id, in: sql).filter { $0.role == .relation }
         #expect(!rangesA.isEmpty)
         #expect(!rangesB.isEmpty)
         // The two scans must not claim the same table text.
@@ -198,7 +224,7 @@ struct QueryLinkingTests {
         let join = try #require(document.allNodes.first {
             $0.conditions.contains { $0.value.contains("oi.order_id") }
         })
-        let conditions = index.ranges(for: join.id).filter { $0.role == .condition }
+        let conditions = index.ranges(for: join.id, in: Self.limitSQL).filter { $0.role == .condition }
         #expect(!conditions.isEmpty)
 
         let highlighted = Set(conditions.map { text.substring(with: $0.range) })
@@ -216,7 +242,7 @@ struct QueryLinkingTests {
             $0.raw["Filter"]?.stringValue?.contains("o.status") == true
         })
         let highlighted = Set(
-            index.ranges(for: scan.id)
+            index.ranges(for: scan.id, in: Self.limitSQL)
                 .filter { $0.role == .condition }
                 .map { text.substring(with: $0.range) })
 
@@ -242,7 +268,7 @@ struct QueryLinkingTests {
 
         let index = QueryLinkIndex.build(document: document, query: Self.limitSQL)
         let text = Self.limitSQL as NSString
-        let highlighted = index.ranges(for: scan.id).map { text.substring(with: $0.range) }
+        let highlighted = index.ranges(for: scan.id, in: Self.limitSQL).map { text.substring(with: $0.range) }
         // Nothing bogus got highlighted in its place.
         #expect(!highlighted.contains { $0.contains("00:00:00") })
     }
@@ -257,7 +283,7 @@ struct QueryLinkingTests {
         let scan = try #require(document.allNodes.first {
             $0.kind == .seqScan && $0.relationName == "products"
         })
-        let outputs = index.ranges(for: scan.id).filter { $0.role == .output }
+        let outputs = index.ranges(for: scan.id, in: Self.limitSQL).filter { $0.role == .output }
         #expect(!outputs.isEmpty)
         #expect(Set(outputs.map { text.substring(with: $0.range) }).contains("p.name"))
     }
@@ -268,7 +294,7 @@ struct QueryLinkingTests {
         let index = QueryLinkIndex.build(document: document, query: Self.limitSQL)
 
         for node in document.allNodes {
-            let ranges = index.ranges(for: node.id)
+            let ranges = index.ranges(for: node.id, in: Self.limitSQL)
             // One entry per starting location, or the editor would paint the
             // same span twice at different strengths.
             let locations = ranges.map(\.range.location)
@@ -286,7 +312,7 @@ struct QueryLinkingTests {
         let length = (Self.limitSQL as NSString).length
 
         for node in document.allNodes {
-            for link in index.ranges(for: node.id) {
+            for link in index.ranges(for: node.id, in: Self.limitSQL) {
                 #expect(link.range.location >= 0)
                 #expect(NSMaxRange(link.range) <= length)
                 #expect(link.range.length > 0)

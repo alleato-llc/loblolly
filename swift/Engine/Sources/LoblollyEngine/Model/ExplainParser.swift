@@ -26,6 +26,11 @@ public enum ExplainParser {
     ///
     /// Accepts either the usual single-element array or a bare object, and
     /// tolerates the leading/trailing whitespace you get from copy-paste.
+    ///
+    /// `query` is the statement to link the plan against. When it is nil the
+    /// plan's own `Query Text` is used if it carries one -- `auto_explain`
+    /// writes that key, and so does this app when it saves a plan, so a file
+    /// from either source arrives with its statement already attached.
     public static func parse(json text: String, query: String? = nil) throws -> ExplainDocument {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -101,7 +106,7 @@ public enum ExplainParser {
             settings: settings,
             jit: object["JIT"]?.objectValue,
             queryIdentifier: object["Query Identifier"]?.stringValue,
-            queryText: query,
+            queryText: query ?? object[PlanArchive.queryTextKey]?.stringValue,
             allNodes: allNodes,
             truncatedByLimit: truncated,
             parallelSubtreeNodeIDs: parallel,

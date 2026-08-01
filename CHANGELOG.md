@@ -18,6 +18,9 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 ### Changed
 
 - Committed scripts are Python, not shell. Recorded in `CLAUDE.md`.
+- `docs/ARCHITECTURE.md` records two more things a port has to get right: query
+  links are offsets and expire with the text, and a saved plan carries its
+  statement under `Query Text` (the `auto_explain` key).
 - `docs/PALETTE.md` now specifies the text greys as **contrast targets** rather
   than blend fractions, and documents why: a fraction produces a different
   amount of contrast on every palette, which is what made Solarized Light

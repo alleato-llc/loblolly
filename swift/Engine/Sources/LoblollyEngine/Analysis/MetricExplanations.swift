@@ -187,7 +187,7 @@ extension MetricGuide {
 private extension String {
     /// Collapses the line breaks and indentation that multi-line literals leave
     /// behind, so tooltips wrap to their container instead of to the source.
-    public func reflowed() -> String {
+    func reflowed() -> String {
         split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }

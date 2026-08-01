@@ -20,7 +20,26 @@
   now just a file. Verified against planted violations of all four layering
   rules and both shape axes, not only against a clean tree.
 
+### Added
+
+- Loading a sample clears the plan on screen, after offering to save it. The
+  results describe the previous statement, and a plan sitting next to a query
+  it did not come from invites every figure in the inspector being read against
+  the wrong text.
+- Saved plans are self-contained: `PlanArchive` writes the statement into the
+  plan JSON under `Query Text`, the key `auto_explain` uses, so reopening one
+  restores the query links. `auto_explain` output now also opens with its query
+  already attached, where before it would have been linked against whatever was
+  in the editor.
+
 ### Fixed
+
+- Query highlighting used stale link ranges after the query changed. The ranges
+  are character offsets into one exact string, so applied to an edited query
+  they lit up half-tokens and empty spans — visible when switching samples with
+  a plan on screen. `QueryLinkIndex` now carries the text it was built from and
+  returns nothing for any other, so the guard cannot be forgotten at a call
+  site rather than being one `if` in the app.
 
 - Text was unreadable on low-contrast palettes, worst on Solarized Light, where
   tertiary text sat at 1.56:1 against its panel and the breakdown pane's

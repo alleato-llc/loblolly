@@ -41,34 +41,54 @@ public struct LinkedRange: Sendable, Hashable {
 public struct QueryLinkIndex: Sendable {
     public let tokens: [SQLToken]
 
+    /// The exact text these ranges are offsets into.
+    ///
+    /// Held so the index can refuse to answer for any other text. Every range
+    /// here is a character offset, which means it is meaningless the moment the
+    /// query changes -- applied to an edited statement it highlights half a
+    /// token here and an empty span there. Carrying the text and checking it is
+    /// what makes that impossible rather than merely discouraged.
+    public let queryText: String
+
     /// Ranges in the query that each node is responsible for.
     private let nodeRanges: [Int: [LinkedRange]]
     /// Relation ranges with the nodes that claim them, for hit-testing.
     private let owners: [(range: NSRange, nodeIDs: [Int])]
 
-    public static let empty = QueryLinkIndex(tokens: [], nodeRanges: [:], owners: [])
+    public static let empty = QueryLinkIndex(
+        tokens: [], queryText: "", nodeRanges: [:], owners: [])
 
     private init(
         tokens: [SQLToken],
+        queryText: String,
         nodeRanges: [Int: [LinkedRange]],
         owners: [(range: NSRange, nodeIDs: [Int])]
     ) {
         self.tokens = tokens
+        self.queryText = queryText
         self.nodeRanges = nodeRanges
         self.owners = owners
     }
 
-    public func ranges(for nodeID: Int) -> [LinkedRange] {
-        nodeRanges[nodeID] ?? []
+    /// Whether this index still describes `query`.
+    public func matches(_ query: String) -> Bool { query == queryText }
+
+    /// Ranges a node claims in `query`, or none if `query` is not the text this
+    /// index was built from.
+    public func ranges(for nodeID: Int, in query: String) -> [LinkedRange] {
+        guard matches(query) else { return [] }
+        return nodeRanges[nodeID] ?? []
     }
 
-    /// Nodes anchored to the token containing `offset` (a UTF-16 index).
+    /// Nodes anchored to the token containing `offset` (a UTF-16 index into
+    /// `query`), or none if `query` is not the text this index was built from.
     ///
     /// Deliberately limited to relation ranges. Columns are shared by many
     /// nodes -- `o.status` is tested by one node and emitted by three -- so
     /// hit-testing them would make clicking around the query select nodes
     /// unpredictably.
-    public func nodes(at offset: Int) -> [Int] {
+    public func nodes(at offset: Int, in query: String) -> [Int] {
+        guard matches(query) else { return [] }
         for owner in owners where NSLocationInRange(offset, owner.range) {
             return owner.nodeIDs
         }
@@ -153,7 +173,8 @@ public struct QueryLinkIndex: Sendable {
         }
         owners.sort { $0.range.length < $1.range.length }
 
-        return QueryLinkIndex(tokens: tokens, nodeRanges: nodeRanges, owners: owners)
+        return QueryLinkIndex(
+            tokens: tokens, queryText: query, nodeRanges: nodeRanges, owners: owners)
     }
 
     /// The table or alias a node reads.
