@@ -22,6 +22,21 @@
 
 ### Added
 
+- An **Output** panel across the bottom of the window, with two tabs: the rows
+  the statement returned, and the plan JSON exactly as the server sent it. The
+  analysis in the other panes is an interpretation of that JSON, and having the
+  source beside it is what makes the interpretation checkable.
+- Result rows are opt-in (**Settings ▸ Running**), because they cost a second
+  execution: `EXPLAIN ANALYZE` runs the statement and discards its output, so
+  the only way to show rows is to run it again. The plan is measured first, so
+  the extra run cannot warm the cache and flatter the timings; statements that
+  write are never re-run; reading stops at a configurable row limit.
+- **Settings ▸ Running** can split the toolbar's single play button into
+  separate **Explain** (⌘↩) and **Explain Analyze** (⇧⌘↩) buttons. With them
+  split, ANALYZE leaves the options menu — the button decides it, and a
+  checkbox that could disagree with the button is worse than no checkbox. Both
+  commands are in the Plan menu either way, which they were not before: there
+  was only one, and it ran whatever the options happened to say.
 - Every section of the inspector collapses, in all three tabs, and the state
   persists across node selection — collapsing "Data access" is a statement
   about what someone cares about, not about the node they happened to have
@@ -45,6 +60,14 @@
 
 ### Fixed
 
+- Result cells were decoded by reading their raw bytes as text, which is right
+  for `EXPLAIN (FORMAT JSON)` — `json` has no binary wire format — and wrong for
+  everything else. PostgresNIO requests binary wherever a type supports it, so
+  a `bigint` arrived as eight bytes rendered as mojibake and every numeric
+  column in the new results grid was garbage. Cells are now decoded as their
+  own type. Found by running it against the container, not by reading it.
+- Query result timing summed only the fractional part of the elapsed duration,
+  which would have reported a 2.5s query as 500ms.
 - Query highlighting used stale link ranges after the query changed. The ranges
   are character offsets into one exact string, so applied to an edited query
   they lit up half-tokens and empty spans — visible when switching samples with

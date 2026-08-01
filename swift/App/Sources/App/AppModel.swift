@@ -44,6 +44,19 @@ final class AppModel {
     /// The plan exactly as Postgres returned it, kept so it can be saved
     /// byte-for-byte rather than reconstructed from the parsed model.
     private(set) var planJSON: String?
+    /// Rows the statement returned, when they were collected.
+    private(set) var queryResult: QueryResult?
+    /// Why `queryResult` is nil or empty, so the results tab can say something
+    /// more useful than "no rows".
+    private(set) var resultAbsence: QueryResultAbsence = .noRun
+    /// Whether the plan on screen came from a run that executed the statement.
+    /// A plain EXPLAIN has estimates only, which changes what the pane can say.
+    private(set) var lastRunUsedAnalyze = false
+
+    /// The plan as Postgres returned it, reformatted for reading.
+    var planJSONForDisplay: String? {
+        planJSON.map(PlanArchive.prettyPrinted)
+    }
 
     /// Whether there is anything on screen that discarding would lose.
     var hasResults: Bool { document != nil }
@@ -130,7 +143,12 @@ final class AppModel {
         SQLInspector.classify(queryText).isMutating
     }
 
-    func runExplain() async {
+    /// Runs the query.
+    ///
+    /// `analyze` overrides the options menu for this run only, which is what
+    /// the split Explain / Explain Analyze buttons use. Nil means "whatever the
+    /// options say", the single-button behaviour.
+    func runExplain(analyze: Bool? = nil, collectingRows: Int? = nil) async {
         guard !runState.isRunning else { return }
         let sql = queryText
         guard !sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -138,20 +156,50 @@ final class AppModel {
             return
         }
 
+        var options = self.options
+        if let analyze { options.analyze = analyze }
+
+        // Rows come from a second execution of the statement, so they are only
+        // available when it was going to run anyway, and never for a statement
+        // that writes -- see `QueryResultAbsence`.
+        let rowLimit = options.analyze && !statementIsMutating ? collectingRows : nil
+        resultAbsence = Self.absence(
+            requestedRows: collectingRows != nil,
+            analyze: options.analyze,
+            isMutating: statementIsMutating)
+
         runState = .running
         do {
-            let json = try await service.explain(
+            let run = try await service.explain(
                 sql: sql,
                 options: options,
                 settings: settings,
-                password: password.isEmpty ? nil : password)
-            let parsed = try ExplainParser.parse(json: json, query: sql)
-            apply(parsed, queryText: sql, json: json)
+                password: password.isEmpty ? nil : password,
+                collectingRows: rowLimit)
+            let parsed = try ExplainParser.parse(json: run.json, query: sql)
+            apply(parsed, queryText: sql, json: run.json)
+            queryResult = run.result
+            if let result = run.result, result.isEmpty {
+                resultAbsence = .noRows
+            }
             lastRunWasRolledBack = options.analyze
+            lastRunUsedAnalyze = options.analyze
             runState = .idle
         } catch {
             runState = .failed(describe(error))
         }
+    }
+
+    /// Which explanation the results tab should give when it has no rows.
+    private static func absence(
+        requestedRows: Bool,
+        analyze: Bool,
+        isMutating: Bool
+    ) -> QueryResultAbsence {
+        if !analyze { return .notExecuted }
+        if !requestedRows { return .notRequested }
+        if isMutating { return .statementWrites }
+        return .noRows
     }
 
     func testConnection() async {
@@ -190,6 +238,11 @@ final class AppModel {
                 queryText = text
             }
             apply(parsed, queryText: text, json: json)
+            // A pasted plan brings no rows with it, whether or not it was
+            // produced with ANALYZE.
+            queryResult = nil
+            resultAbsence = parsed.hasActuals ? .notRequested : .notExecuted
+            lastRunUsedAnalyze = parsed.hasActuals
             lastRunWasRolledBack = false
             runState = .idle
         } catch {
@@ -214,6 +267,9 @@ final class AppModel {
     func clearResults() {
         document = nil
         planJSON = nil
+        queryResult = nil
+        resultAbsence = .noRun
+        lastRunUsedAnalyze = false
         findings = []
         summary = nil
         layout = .empty

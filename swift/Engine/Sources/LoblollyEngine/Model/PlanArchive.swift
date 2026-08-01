@@ -52,6 +52,26 @@ public enum PlanArchive {
         return topLevelObject(of: value)?[queryTextKey]?.stringValue
     }
 
+    /// The plan reformatted for reading, or the original text if it will not
+    /// parse.
+    ///
+    /// Postgres returns `FORMAT JSON` on one enormous line. Falling back to the
+    /// input rather than throwing is deliberate: this feeds a "here is exactly
+    /// what the server said" view, and the case where the server said something
+    /// unparseable is precisely when a person most needs to see it verbatim.
+    public static func prettyPrinted(_ planJSON: String) -> String {
+        guard let data = planJSON.data(using: .utf8),
+              let value = try? JSONDecoder().decode(JSONValue.self, from: data)
+        else { return planJSON }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let encoded = try? encoder.encode(value),
+              let text = String(data: encoded, encoding: .utf8)
+        else { return planJSON }
+        return text
+    }
+
     /// A filename that says what the plan is without opening it.
     ///
     /// Named after the relation the plan spent most of its time in, which is

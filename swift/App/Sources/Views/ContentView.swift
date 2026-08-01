@@ -8,6 +8,7 @@ struct ContentView: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
     @Environment(ThemeManager.self) private var themeManager
+    @Environment(Preferences.self) private var preferences
     /// Feeds `ThemeManager` the system appearance so "System" mode has
     /// something to resolve against. Reading it here beats observing
     /// `NSApp.effectiveAppearance` directly: SwiftUI already tracks it and
@@ -23,30 +24,14 @@ struct ContentView: View {
                 ErrorBanner(message: message) { model.clearError() }
             }
 
-            HSplitView {
-                // The canvas has layout priority, so it takes all the slack in
-                // a wide window. That leaves the side panes at whatever their
-                // *minimum* is -- HSplitView does not reliably honour
-                // idealWidth here. The minimum therefore has to be a width the
-                // pane is actually usable at: below about 380pt, ordinary SQL
-                // wraps mid-expression and becomes hard to read.
-                // The query and the breakdown are two views of the same plan,
-                // so they share a column and a draggable divider rather than
-                // competing for the window's width.
-                VSplitView {
-                    QueryPane()
-                        .frame(minHeight: 160, idealHeight: 420)
-                    BreakdownPane()
-                        .frame(minHeight: 34, idealHeight: 260)
-                }
-                .frame(minWidth: 380, idealWidth: 460, maxWidth: 700)
-
-                PlanCanvasView()
-                    .frame(minWidth: 420)
-                    .layoutPriority(1)
-
-                InspectorPane()
-                    .frame(minWidth: 330, idealWidth: 380, maxWidth: 560)
+            // The output panel spans the full width rather than sitting in a
+            // column: a result set is as wide as its columns make it, and the
+            // raw plan is one long document. Neither belongs in a 380pt pane.
+            VSplitView {
+                panes
+                    .frame(minHeight: 320)
+                ResultsPane()
+                    .frame(minHeight: 34, idealHeight: 220)
             }
         }
         .background(theme.canvasBase)
@@ -76,6 +61,34 @@ struct ContentView: View {
         }
     }
 
+    private var panes: some View {
+        HSplitView {
+            // The canvas has layout priority, so it takes all the slack in
+            // a wide window. That leaves the side panes at whatever their
+            // *minimum* is -- HSplitView does not reliably honour
+            // idealWidth here. The minimum therefore has to be a width the
+            // pane is actually usable at: below about 380pt, ordinary SQL
+            // wraps mid-expression and becomes hard to read.
+            // The query and the breakdown are two views of the same plan,
+            // so they share a column and a draggable divider rather than
+            // competing for the window's width.
+            VSplitView {
+                QueryPane()
+                    .frame(minHeight: 160, idealHeight: 420)
+                BreakdownPane()
+                    .frame(minHeight: 34, idealHeight: 260)
+            }
+            .frame(minWidth: 380, idealWidth: 460, maxWidth: 700)
+
+            PlanCanvasView()
+                .frame(minWidth: 420)
+                .layoutPriority(1)
+
+            InspectorPane()
+                .frame(minWidth: 330, idealWidth: 380, maxWidth: 560)
+        }
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -98,36 +111,79 @@ struct ContentView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             ExplainOptionsMenu()
 
-            Button {
-                Task { await model.runExplain() }
-            } label: {
-                if model.runState.isRunning {
-                    HStack(spacing: 5) {
-                        ProgressView().controlSize(.small)
-                        Text("Running")
-                    }
-                } else {
-                    Label(
-                        model.options.analyze ? "Run EXPLAIN ANALYZE" : "Run EXPLAIN",
-                        systemImage: "play.fill")
+            if model.runState.isRunning {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.small)
+                    Text("Running")
                 }
+            } else if preferences.runButtonStyle == .split {
+                // Two buttons, so which one you pressed is on the screen rather
+                // than in a menu you have to open to check.
+                runButton(
+                    title: "Explain",
+                    icon: "play",
+                    analyze: false,
+                    shortcut: .init(.return, modifiers: .command),
+                    help: "Plan only — the statement is not executed (⌘↩)")
+                runButton(
+                    title: "Explain Analyze",
+                    icon: "play.fill",
+                    analyze: true,
+                    shortcut: .init(.return, modifiers: [.command, .shift]),
+                    help: "Runs the statement, inside a transaction that is "
+                        + "rolled back (⇧⌘↩)")
+            } else {
+                runButton(
+                    title: model.options.analyze ? "Run EXPLAIN ANALYZE" : "Run EXPLAIN",
+                    icon: model.options.analyze ? "play.fill" : "play",
+                    analyze: nil,
+                    shortcut: .init(.return, modifiers: .command),
+                    help: model.options.analyze
+                        ? "Runs the statement and analyzes its plan (⌘↩)"
+                        : "Plans the statement without executing it (⌘↩)")
             }
-            .disabled(model.runState.isRunning)
-            .keyboardShortcut(.return, modifiers: .command)
-            .help("Run the query and analyze its plan (⌘↩)")
         }
+    }
+
+    /// `analyze: nil` means "whatever the options menu says".
+    private func runButton(
+        title: String,
+        icon: String,
+        analyze: Bool?,
+        shortcut: KeyboardShortcut,
+        help: String
+    ) -> some View {
+        Button {
+            Task { await model.runExplain(analyze: analyze, collectingRows: rowLimit) }
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        .keyboardShortcut(shortcut)
+        .help(help)
+    }
+
+    /// Nil when result rows are switched off, which is what tells the model not
+    /// to run the statement a second time.
+    private var rowLimit: Int? {
+        preferences.collectsResultRows ? preferences.resultRowLimit : nil
     }
 }
 
 /// Controls which options are passed to `EXPLAIN`.
 private struct ExplainOptionsMenu: View {
     @Environment(AppModel.self) private var model
+    @Environment(Preferences.self) private var preferences
 
     var body: some View {
         @Bindable var model = model
 
         Menu {
-            Toggle("ANALYZE (executes the query)", isOn: $model.options.analyze)
+            // With separate buttons, ANALYZE is not an option any more -- it is
+            // the button you pressed. Leaving a checkbox for it would make the
+            // two disagree.
+            if preferences.runButtonStyle == .single {
+                Toggle("ANALYZE (executes the query)", isOn: $model.options.analyze)
+            }
             Toggle("BUFFERS", isOn: $model.options.buffers)
             Toggle("VERBOSE", isOn: $model.options.verbose)
             Toggle("COSTS", isOn: $model.options.costs)

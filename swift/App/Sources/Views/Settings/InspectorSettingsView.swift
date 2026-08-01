@@ -3,7 +3,7 @@ import SwiftUI
 /// Preferences for the right-hand pane: how node explanations are presented,
 /// and a way back out of a pane you have folded into nothing.
 struct InspectorSettingsView: View {
-    @Environment(InspectorPreferences.self) private var preferences
+    @Environment(Preferences.self) private var preferences
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -19,7 +19,7 @@ struct InspectorSettingsView: View {
         }
     }
 
-    private func helpText(preferences: InspectorPreferences) -> some View {
+    private func helpText(preferences: Preferences) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("Node explanations")
 

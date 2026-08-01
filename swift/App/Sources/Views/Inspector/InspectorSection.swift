@@ -4,12 +4,12 @@ import SwiftUI
 ///
 /// Every section in the pane is one of these, including the ones that used to
 /// be plain headers, so folding away the parts you do not care about works the
-/// same everywhere. State lives in `InspectorPreferences` keyed by `id`, which
+/// same everywhere. State lives in `Preferences` keyed by `id`, which
 /// means it survives changing the selected node -- collapsing "Data access" is
 /// a standing preference, not a comment on one node.
 struct InspectorSection<Content: View>: View {
     @Environment(\.theme) private var theme
-    @Environment(InspectorPreferences.self) private var preferences
+    @Environment(Preferences.self) private var preferences
 
     let title: String
     /// Stable identity for the collapse state. Defaults to the title, which is

@@ -6,11 +6,11 @@ import LoblollyEngine
 struct NodeTab: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
-    @Environment(InspectorPreferences.self) private var preferences
+    @Environment(Preferences.self) private var preferences
     /// Popover visibility only. Deliberately not persisted: opened from the
     /// "?", the explanation is a momentary lookup, not a mode to leave switched
     /// on. The inline presentation is the one that remembers, and it remembers
-    /// through `InspectorPreferences` like every other section.
+    /// through `Preferences` like every other section.
     @State private var isShowingHelp = false
 
     var body: some View {

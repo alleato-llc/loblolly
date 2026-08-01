@@ -1,0 +1,100 @@
+import SwiftUI
+
+/// How running a query is offered, and whether its rows are collected.
+struct RunSettingsView: View {
+    @Environment(Preferences.self) private var preferences
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        @Bindable var preferences = preferences
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                buttons(preferences: preferences)
+                Divider()
+                results(preferences: preferences)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: Run buttons
+
+    private func buttons(preferences: Preferences) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("Run buttons")
+
+            Picker("", selection: Bindable(preferences).runButtonStyle) {
+                ForEach(RunButtonStyle.allCases) { style in
+                    Text(style.label).tag(style)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            Text(preferences.runButtonStyle.detail)
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Both are always in the Plan menu regardless, with the same "
+                 + "shortcuts.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Result rows
+
+    private func results(preferences: Preferences) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("Result rows")
+
+            Toggle("Collect the rows the statement returns",
+                   isOn: Bindable(preferences).collectsResultRows)
+
+            // The cost is the whole reason this is a choice, so it is stated
+            // rather than buried: EXPLAIN ANALYZE discards the statement's
+            // output, so the only way to show rows is to run it again.
+            Text("EXPLAIN ANALYZE runs the statement but throws its rows away — the "
+                 + "plan is all it hands back. Collecting rows therefore runs the "
+                 + "statement a second time, roughly doubling what each analysis "
+                 + "costs the server. The plan is measured first, so the extra run "
+                 + "cannot warm the cache and flatter the timings.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Text("Stop after")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.textSecondary)
+                Picker("", selection: Bindable(preferences).resultRowLimit) {
+                    ForEach(Preferences.rowLimitChoices, id: \.self) { limit in
+                        Text("\(limit) rows").tag(limit)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            .disabled(!preferences.collectsResultRows)
+
+            Text("Rows are streamed and reading stops at the limit, so a large "
+                 + "table costs the first page rather than all of it. Statements "
+                 + "that write are never re-run: a second INSERT can fail on a "
+                 + "constraint the first one satisfied, which would turn a good "
+                 + "analysis into an error.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 9.5, weight: .bold))
+            .foregroundStyle(theme.textTertiary)
+    }
+}

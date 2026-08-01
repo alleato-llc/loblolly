@@ -150,6 +150,101 @@ actor PostgresService {
         return output
     }
 
+    /// The same, but keeping column names and telling NULL apart from `''`.
+    ///
+    /// `textRows` flattens both to an empty string, which is fine for the
+    /// single-cell answers it is used for and wrong for a grid a person reads.
+    /// Reading stops at `limit`; the sequence is streamed, so a table with a
+    /// million rows costs the first `limit` of them rather than all of them.
+    private func resultSet(
+        _ connection: PostgresConnection,
+        _ sql: String,
+        limit: Int
+    ) async throws -> QueryResult {
+        let started = ContinuousClock.now
+        let rows = try await connection.query(
+            PostgresQuery(unsafeSQL: sql), logger: logger)
+
+        var columns: [String] = []
+        var output: [[String?]] = []
+        var truncated = false
+
+        for try await row in rows {
+            if columns.isEmpty {
+                columns = row.map(\.columnName)
+            }
+            guard output.count < limit else {
+                truncated = true
+                break
+            }
+            output.append(row.map(Self.text(from:)))
+        }
+
+        // `components` splits into whole seconds *and* a fractional remainder,
+        // so both terms are needed: attoseconds alone reports a 2.5s query as
+        // 500ms.
+        let elapsed = (ContinuousClock.now - started).components
+        let milliseconds = Double(elapsed.seconds) * 1_000
+            + Double(elapsed.attoseconds) / 1e15
+        return QueryResult(
+            columns: columns,
+            rows: output,
+            isTruncated: truncated,
+            duration: milliseconds)
+    }
+
+    /// One cell as text, or nil for SQL NULL.
+    ///
+    /// The bytes cannot simply be read as a string. PostgresNIO asks for the
+    /// *binary* wire format wherever a type supports it, so a `bigint` arrives
+    /// as eight raw bytes and rendering them as characters produces mojibake --
+    /// which is exactly what the first version of this did to every numeric
+    /// column. Each type therefore has to be decoded as itself.
+    ///
+    /// `EXPLAIN (FORMAT JSON)` is unaffected and keeps its own reader: `json`
+    /// has no binary format, so those bytes really are text.
+    private static func text(from cell: PostgresCell) -> String? {
+        guard cell.bytes != nil else { return nil }
+
+        switch cell.dataType {
+        case .int2:
+            return (try? cell.decode(Int16.self)).map(String.init)
+        case .int4:
+            return (try? cell.decode(Int32.self)).map(String.init)
+        case .int8:
+            return (try? cell.decode(Int64.self)).map(String.init)
+        case .float4:
+            return (try? cell.decode(Float.self)).map { "\($0)" }
+        case .float8:
+            return (try? cell.decode(Double.self)).map { "\($0)" }
+        case .numeric:
+            return (try? cell.decode(Decimal.self)).map { "\($0)" }
+        case .bool:
+            // `t` / `f`, as psql prints them.
+            return (try? cell.decode(Bool.self)).map { $0 ? "t" : "f" }
+        case .uuid:
+            return (try? cell.decode(UUID.self))?.uuidString.lowercased()
+        case .date, .timestamp, .timestamptz:
+            // Formatted here rather than through a shared formatter: an
+            // ISO8601DateFormatter is not Sendable, and this runs off the main
+            // actor.
+            return (try? cell.decode(Date.self)).map {
+                $0.formatted(.iso8601.year().month().day()
+                    .dateTimeSeparator(.space)
+                    .time(includingFractionalSeconds: false))
+            }
+        case .bytea:
+            return (try? cell.decode([UInt8].self))
+                .map { "\\x" + $0.map { String(format: "%02x", $0) }.joined() }
+        default:
+            // Text, varchar, json, enums, arrays, and anything the server sends
+            // in text format because it has no binary encoding.
+            guard var buffer = cell.bytes else { return nil }
+            return buffer.readString(length: buffer.readableBytes)
+        }
+    }
+
+
     private func execute(_ connection: PostgresConnection, _ sql: String) async throws {
         _ = try await textRows(connection, sql)
     }
@@ -179,18 +274,26 @@ actor PostgresService {
         }
     }
 
-    /// Runs `EXPLAIN` and returns the raw JSON document.
+    /// Runs `EXPLAIN`, and optionally the statement itself, in one transaction.
     ///
     /// When `options.analyze` is set the statement genuinely executes, so the
     /// whole thing runs inside a transaction that is *always* rolled back.
     /// That makes it safe to analyze an UPDATE or DELETE: the plan and the real
     /// timings come back, and the rows are restored.
+    ///
+    /// `collectingRows` asks for the statement's output as well. There is no
+    /// way to get both from one execution -- `EXPLAIN ANALYZE` runs the query
+    /// and discards its rows -- so this runs it a second time. Two consequences
+    /// worth knowing: it costs roughly double, and the order matters. The plan
+    /// is measured first, because collecting rows first would warm the cache
+    /// and quietly flatter every timing in the plan being measured.
     func explain(
         sql: String,
         options: ExplainOptions,
         settings: ConnectionSettings,
-        password: String?
-    ) async throws -> String {
+        password: String?,
+        collectingRows rowLimit: Int? = nil
+    ) async throws -> ExplainRun {
         let statement = SQLInspector
             .strippingExplain(sql)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -222,8 +325,15 @@ actor PostgresService {
                 let json = rows.flatMap { $0 }.joined(separator: "\n")
                 guard !json.isEmpty else { throw PostgresServiceError.noResult }
 
+                // Second execution, after the measurement, still inside the
+                // transaction that is about to be rolled back.
+                var result: QueryResult?
+                if let rowLimit {
+                    result = try await resultSet(connection, statement, limit: rowLimit)
+                }
+
                 try await execute(connection, "ROLLBACK")
-                return json
+                return ExplainRun(json: json, result: result)
             } catch {
                 try? await execute(connection, "ROLLBACK")
                 throw error
@@ -267,16 +377,6 @@ actor PostgresService {
             }
         }
     }
-}
-
-/// A row from `pg_stat_statements`.
-struct SlowQuery: Identifiable, Sendable, Hashable {
-    var id: String { sql }
-    let sql: String
-    let calls: Int
-    let totalTime: Double
-    let meanTime: Double
-    let rows: Int
 }
 
 private extension String {

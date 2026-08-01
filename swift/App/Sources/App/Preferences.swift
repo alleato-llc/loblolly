@@ -27,8 +27,37 @@ enum HelpPresentation: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// What the user has chosen about the inspector: which sections are folded
-/// away, and how node explanations are shown.
+/// How the toolbar offers to run a query.
+enum RunButtonStyle: String, CaseIterable, Identifiable, Sendable {
+    /// One button, running whatever the options menu currently says, ANALYZE
+    /// included. What the app has always done.
+    case single
+    /// Two buttons. ANALYZE stops being a checkbox and becomes the choice you
+    /// make by picking a button.
+    case split
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .single: return "One button"
+        case .split:  return "Separate buttons"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .single:
+            return "Runs with whatever options are set, ANALYZE among them (⌘↩)."
+        case .split:
+            return "Explain (⌘↩) and Explain Analyze (⇧⌘↩) are separate buttons. "
+                + "ANALYZE leaves the options menu, since the button decides it."
+        }
+    }
+}
+
+/// The user's choices about the interface: how the inspector is arranged, and
+/// how queries are run.
 ///
 /// Persisted, and deliberately so. Collapsing "Data access" is a statement
 /// about what someone cares about, not about the node they happen to have
@@ -36,12 +65,50 @@ enum HelpPresentation: String, CaseIterable, Identifiable, Sendable {
 /// opposite of what collapsing it meant.
 @MainActor
 @Observable
-final class InspectorPreferences {
+final class Preferences {
+
+    // MARK: Inspector
 
     var helpPresentation: HelpPresentation {
         didSet {
             UserDefaults.standard.set(helpPresentation.rawValue, forKey: Self.helpKey)
         }
+    }
+
+    // MARK: Running
+
+    var runButtonStyle: RunButtonStyle {
+        didSet {
+            UserDefaults.standard.set(runButtonStyle.rawValue, forKey: Self.runStyleKey)
+        }
+    }
+
+    /// Whether to collect the statement's own rows alongside its plan.
+    ///
+    /// Off by default, and it should stay that way: collecting them means
+    /// running the statement a second time, so switching this on roughly
+    /// doubles what every analysis costs the server. That is a fine trade when
+    /// you want to see what came back and a bad one when you do not.
+    var collectsResultRows: Bool {
+        didSet {
+            UserDefaults.standard.set(collectsResultRows, forKey: Self.collectRowsKey)
+        }
+    }
+
+    /// How many rows to keep. Reading stops there rather than buffering a
+    /// million rows into a grid nobody will scroll.
+    var resultRowLimit: Int {
+        didSet {
+            UserDefaults.standard.set(resultRowLimit, forKey: Self.rowLimitKey)
+        }
+    }
+
+    static let rowLimitChoices = [100, 500, 1_000, 5_000]
+
+    /// The limit to pass to a run, or nil when rows are not wanted -- which is
+    /// what tells the service not to execute the statement a second time.
+    var rowLimitIfCollecting: Int? {
+        collectsResultRows ? resultRowLimit : nil
     }
 
     /// Sections the user has explicitly opened or closed, `true` for closed.
@@ -59,12 +126,21 @@ final class InspectorPreferences {
 
     private static let helpKey = "dev.loblolly.inspector.help"
     private static let sectionsKey = "dev.loblolly.inspector.sections"
+    private static let runStyleKey = "dev.loblolly.run.buttonStyle"
+    private static let collectRowsKey = "dev.loblolly.run.collectRows"
+    private static let rowLimitKey = "dev.loblolly.run.rowLimit"
 
     init() {
         let defaults = UserDefaults.standard
         helpPresentation = defaults.string(forKey: Self.helpKey)
             .flatMap(HelpPresentation.init(rawValue:)) ?? .icon
         sectionStates = defaults.dictionary(forKey: Self.sectionsKey) as? [String: Bool] ?? [:]
+        runButtonStyle = defaults.string(forKey: Self.runStyleKey)
+            .flatMap(RunButtonStyle.init(rawValue:)) ?? .single
+        collectsResultRows = defaults.bool(forKey: Self.collectRowsKey)
+        // `integer(forKey:)` is 0 when unset, which is not a row count.
+        let storedLimit = defaults.integer(forKey: Self.rowLimitKey)
+        resultRowLimit = storedLimit > 0 ? storedLimit : 500
     }
 
     func isCollapsed(_ section: String, byDefault: Bool) -> Bool {

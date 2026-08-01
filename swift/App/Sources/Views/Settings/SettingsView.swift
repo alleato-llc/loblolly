@@ -11,6 +11,9 @@ struct SettingsView: View {
             ConnectionSettingsView()
                 .tabItem { Label("Connection", systemImage: "server.rack") }
 
+            RunSettingsView()
+                .tabItem { Label("Running", systemImage: "play.circle") }
+
             ThemeSettingsView()
                 .tabItem { Label("Theme", systemImage: "paintpalette") }
 

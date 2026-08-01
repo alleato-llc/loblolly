@@ -76,6 +76,27 @@ struct PlanArchiveTests {
         #expect(try ExplainParser.parse(json: plan).queryText == nil)
     }
 
+    @Test("Pretty-printing keeps the plan parseable and gains line breaks")
+    func prettyPrints() throws {
+        let original = try String(
+            contentsOf: Fixtures.plansDirectory
+                .appendingPathComponent("sample-plan-limit.json"),
+            encoding: .utf8)
+
+        let pretty = PlanArchive.prettyPrinted(original)
+        #expect(pretty.contains("\n"))
+        #expect(try ExplainParser.parse(json: pretty).allNodes.count
+                == ExplainParser.parse(json: original).allNodes.count)
+    }
+
+    /// The one case where a person most needs the server's exact words is when
+    /// the server said something that will not parse.
+    @Test("Unparseable input is returned verbatim rather than swallowed")
+    func prettyPrintingIsLossless() {
+        #expect(PlanArchive.prettyPrinted("ERROR: syntax error") == "ERROR: syntax error")
+        #expect(PlanArchive.prettyPrinted("") == "")
+    }
+
     /// The filename is what the plan is findable by later, so it should name
     /// the relation the time went into rather than the root node type.
     @Test("Filenames are named after where the time went")

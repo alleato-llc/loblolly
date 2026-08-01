@@ -129,6 +129,28 @@ rows grow to fit and the pane scrolls horizontally instead. Every row takes the
 width of the widest one, which is what keeps the `%` and time columns aligned
 and bars of equal share the same length.
 
+**The output panel** across the bottom has two tabs. **Plan JSON** is exactly
+what the server sent, reformatted; everything the app says is an interpretation
+of that document, and having it a click away is what makes the interpretation
+checkable. **Results** is what the statement returned.
+
+Those rows are not free, and the panel is honest about why. `EXPLAIN ANALYZE`
+executes the statement and throws its output away — the plan is all it hands
+back — so the only way to show rows is to run the statement a second time.
+That is opt-in in **Settings ▸ Running**, roughly doubles what an analysis
+costs, and never happens for a statement that writes, where a second run could
+fail on a constraint the first one satisfied. The plan is measured *before* the
+extra run, so collecting rows cannot warm the cache and flatter the timings.
+Reading stops at a row limit, and NULL is drawn differently from an empty
+string, because they are different values.
+
+**Explain and Explain Analyze can be separate buttons.** By default one button
+runs whatever the options menu says, ANALYZE included. **Settings ▸ Running**
+splits that into **Explain** (⌘↩) and **Explain Analyze** (⇧⌘↩), which puts the
+distinction on the screen instead of inside a menu — and removes ANALYZE from
+the options menu, since the button now decides it. Both are always in the Plan
+menu regardless.
+
 **Every section of the inspector collapses.** Click any section title and it
 folds away — and stays folded as you move between nodes, because "I don't care
 about buffer counts" is a standing preference, not a comment on one node. The
