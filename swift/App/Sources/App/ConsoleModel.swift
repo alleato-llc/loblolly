@@ -18,12 +18,14 @@ struct ConsoleEntry: Identifiable, Sendable {
     let duration: Double?
 }
 
-/// The console's state: the scrollback, the history, and the session.
+/// The console's state: the scrollback, the history, the transaction, and the
+/// session.
 ///
-/// Statements here are *not* rolled back, unlike everything the analyzer runs.
-/// A console that quietly undid your work would be worse than one that does
-/// it -- you would believe the `INSERT` had happened. That difference is
-/// visible in the pane rather than buried here.
+/// The analyzer always rolls back; this does not. A console that quietly undid
+/// your work would be worse than one that does it -- you would believe the
+/// `INSERT` had happened. What the console offers instead is the choice of
+/// *when* it becomes permanent, and by default that is a decision you make
+/// rather than one made for you.
 @MainActor
 @Observable
 final class ConsoleModel {
@@ -33,6 +35,16 @@ final class ConsoleModel {
     /// One field per line, for rows too wide to read across.
     var isExpanded = false
     var reportsTiming = true
+
+    var transactionMode: ConsoleTransactionMode
+    private(set) var transaction: ConsoleTransactionState = .none
+
+    /// Switching mode mid-transaction would leave work in limbo, so it waits.
+    var canChangeMode: Bool { !transaction.isOpen }
+
+    init(defaultMode: ConsoleTransactionMode = .manual) {
+        transactionMode = defaultMode
+    }
 
     /// Everything typed this session, newest last. Up and Down walk it.
     private(set) var history: [String] = []
@@ -83,21 +95,113 @@ final class ConsoleModel {
         settings: ConnectionSettings,
         password: String?
     ) async {
+        let effect = SQLInspector.transactionEffect(sql)
+
+        // Open a transaction before the first write, and only before a write:
+        // holding one open for a `SELECT` would pin a snapshot and keep the
+        // session idle-in-transaction for as long as somebody is reading, which
+        // buys nothing -- a read has nothing to undo.
+        if transactionMode == .manual,
+           !transaction.isOpen,
+           effect == .none,
+           SQLInspector.classify(sql).isMutating {
+            let opened = await send("BEGIN", settings: settings, password: password)
+            guard case .status = opened else {
+                // Could not open one: report it and do not run the write
+                // unprotected, which is the opposite of what was asked for.
+                append("BEGIN", .failure(describe(opened)), duration: nil)
+                return
+            }
+            transaction = .open(statements: 0)
+            append("BEGIN", .status(
+                "Transaction open. Nothing is permanent until you commit."),
+                duration: nil)
+        }
+
+        let outcome = await send(sql, settings: settings, password: password)
+        record(outcome, typed: typed, effect: effect)
+    }
+
+    /// Applies an outcome to the scrollback and to the transaction state.
+    private func record(
+        _ outcome: ConsoleOutcome,
+        typed: String,
+        effect: TransactionEffect
+    ) {
+        switch outcome {
+        case .rows(let result):
+            append(typed, .rows(result), duration: result.duration)
+            advance(effect)
+        case .status(let message, let duration):
+            append(typed, .status(message), duration: duration)
+            advance(effect)
+        case .failed(let message):
+            append(typed, .failure(message), duration: nil)
+            // Postgres refuses every later statement in a failed transaction,
+            // so the pane has to stop offering Commit and start insisting on a
+            // roll back.
+            if transaction.isOpen { transaction = .aborted }
+        }
+    }
+
+    private func advance(_ effect: TransactionEffect) {
+        switch effect {
+        case .begins:
+            transaction = .open(statements: 0)
+        case .commits, .rollsBack:
+            transaction = .none
+        case .none:
+            if case .open(let count) = transaction {
+                transaction = .open(statements: count + 1)
+            }
+        }
+    }
+
+    private func send(
+        _ sql: String,
+        settings: ConnectionSettings,
+        password: String?
+    ) async -> ConsoleOutcome {
         isRunning = true
-        let outcome = await session.run(
+        defer { isRunning = false }
+        return await session.run(
             sql,
             settings: settings,
             password: password?.isEmpty == false ? password : nil,
             rowLimit: Self.rowLimit)
-        isRunning = false
+    }
+
+    private func describe(_ outcome: ConsoleOutcome) -> String {
+        if case .failed(let message) = outcome { return message }
+        return "Could not open a transaction."
+    }
+
+    // MARK: - Committing
+
+    /// Ends the open transaction, one way or the other.
+    func finish(
+        commit: Bool,
+        settings: ConnectionSettings,
+        password: String?
+    ) async {
+        guard transaction.isOpen else { return }
+        let sql = commit ? "COMMIT" : "ROLLBACK"
+        let outcome = await send(sql, settings: settings, password: password)
 
         switch outcome {
-        case .rows(let result):
-            append(typed, .rows(result), duration: result.duration)
-        case .status(let message, let duration):
-            append(typed, .status(message), duration: duration)
         case .failed(let message):
-            append(typed, .failure(message), duration: nil)
+            append(sql, .failure(message), duration: nil)
+            // A failed COMMIT has already rolled the transaction back; a failed
+            // ROLLBACK means the session is gone. Either way nothing is open.
+            transaction = .none
+        default:
+            let statements: Int
+            if case .open(let count) = transaction { statements = count } else { statements = 0 }
+            transaction = .none
+            append(sql, .status(commit
+                ? "Committed \(statements) statement\(statements == 1 ? "" : "s")."
+                : "Rolled back. Nothing from that transaction was kept."),
+                duration: nil)
         }
     }
 
@@ -123,9 +227,14 @@ final class ConsoleModel {
     func clear() { entries = [] }
 
     func disconnect() async {
+        let hadTransaction = transaction.isOpen
         await session.disconnect()
-        append("", .status("Disconnected. The next statement opens a new session."),
-               duration: nil)
+        transaction = .none
+        append("", .status(hadTransaction
+            ? "Disconnected. The open transaction was rolled back by the server, "
+                + "since closing a connection abandons it."
+            : "Disconnected. The next statement opens a new session."),
+            duration: nil)
     }
 
     // MARK: - History

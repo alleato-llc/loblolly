@@ -3,11 +3,12 @@ import LoblollyEngine
 
 /// A psql-style console against the configured server.
 ///
-/// The one place in the app where a statement is not rolled back. Everything
-/// else here runs inside a transaction that is always undone, which is the
-/// right default for a tool you point at production -- but a console that
-/// quietly discarded your `INSERT` would be worse than one that runs it, so
-/// this one runs it, and says so.
+/// The one place in the app where a statement is not rolled back for you.
+/// Everything else runs inside a transaction that is always undone, which is
+/// the right default for a tool you point at production -- but a console that
+/// quietly discarded your `INSERT` would be worse than one that runs it. What
+/// this offers instead is a choice about *when* a write becomes permanent, and
+/// by default that is a button you press rather than a thing that happens.
 struct ConsolePane: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
@@ -20,10 +21,97 @@ struct ConsolePane: View {
         VStack(spacing: 0) {
             scrollback
             Divider()
+            transactionBar
             prompt
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onTapGesture { isFocused = true }
+    }
+
+    // MARK: - Transaction
+
+    /// The mode switch, and whatever transaction it has produced.
+    ///
+    /// In the panel rather than only in Settings because it is a decision that
+    /// changes per task -- poking at production wants one answer, rebuilding a
+    /// scratch table wants the other -- and because when a transaction *is*
+    /// open this is where you need to see it and end it.
+    private var transactionBar: some View {
+        HStack(spacing: 8) {
+            Picker("", selection: Bindable(console).transactionMode) {
+                ForEach(ConsoleTransactionMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.mini)
+            .fixedSize()
+            .disabled(!console.canChangeMode)
+            .help(console.canChangeMode
+                  ? console.transactionMode.detail
+                  : "Commit or roll back first — switching now would leave the "
+                    + "open transaction in limbo.")
+
+            state
+
+            Spacer(minLength: 8)
+
+            if console.transaction.isOpen {
+                Button("Commit") { finish(commit: true) }
+                    .disabled(console.transaction == .aborted || console.isRunning)
+                    .help(console.transaction == .aborted
+                          ? "The transaction failed; it can only be rolled back."
+                          : "Make everything in this transaction permanent")
+                Button("Roll Back") { finish(commit: false) }
+                    .disabled(console.isRunning)
+                    .help("Discard everything in this transaction")
+            }
+        }
+        .font(.system(size: 10))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(banding)
+    }
+
+    @ViewBuilder
+    private var state: some View {
+        switch console.transaction {
+        case .none:
+            if console.transactionMode == .autocommit {
+                Text("statements take effect immediately")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(theme.color(for: .moderate))
+            }
+        case .open(let statements):
+            Label(statements == 1
+                  ? "1 statement uncommitted"
+                  : "\(statements) statements uncommitted",
+                  systemImage: "circle.fill")
+                .font(.system(size: 9.5))
+                .foregroundStyle(theme.color(for: .moderate))
+        case .aborted:
+            Label("transaction aborted — roll back to continue",
+                  systemImage: "exclamationmark.circle.fill")
+                .font(.system(size: 9.5))
+                .foregroundStyle(theme.color(for: .critical))
+        }
+    }
+
+    /// An open transaction should be noticeable from across the room.
+    private var banding: Color {
+        switch console.transaction {
+        case .none:    return theme.panelAlt.opacity(0.6)
+        case .open:    return theme.color(for: .moderate).opacity(0.14)
+        case .aborted: return theme.color(for: .critical).opacity(0.14)
+        }
+    }
+
+    private func finish(commit: Bool) {
+        Task {
+            await console.finish(
+                commit: commit, settings: model.settings, password: model.password)
+        }
     }
 
     // MARK: - Scrollback
@@ -56,7 +144,9 @@ struct ConsolePane: View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Connected to \(model.settings.displayTarget) as "
                  + "\(model.settings.username) when you run something.")
-            Text("Statements here run for real — they are not rolled back.")
+            Text(console.transactionMode == .manual
+                 ? "Writes open a transaction and wait for you to commit."
+                 : "Statements take effect immediately — nothing is rolled back.")
                 .foregroundStyle(theme.color(for: .moderate))
             Text("\\? lists the backslash commands.")
         }
@@ -92,8 +182,13 @@ struct ConsolePane: View {
         .background(theme.panelAlt.opacity(0.6))
     }
 
+    /// `db=#`, or `db=*#` while a transaction is open -- the same asterisk
+    /// psql uses, and the reason it uses one: the prompt is where your eye
+    /// already is when you type the next statement.
     private var promptText: String {
-        "\(model.settings.database)=#"
+        console.transaction.isOpen
+            ? "\(model.settings.database)=*#"
+            : "\(model.settings.database)=#"
     }
 
     private func submit() {

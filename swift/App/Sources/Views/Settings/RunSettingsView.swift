@@ -12,6 +12,8 @@ struct RunSettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 buttons(preferences: preferences)
                 Divider()
+                console(preferences: preferences)
+                Divider()
                 results(preferences: preferences)
             }
             .padding(20)
@@ -40,6 +42,45 @@ struct RunSettingsView: View {
 
             Text("Both are always in the Plan menu regardless, with the same "
                  + "shortcuts.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Console
+
+    private func console(preferences: Preferences) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("Console")
+
+            Picker("", selection: Bindable(preferences).consoleTransactionMode) {
+                ForEach(ConsoleTransactionMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            Text(preferences.consoleTransactionMode.detail)
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("This is what the console starts in; the panel has the same "
+                 + "switch for changing it mid-session. Transaction is the "
+                 + "default: the console is the one part of this app that "
+                 + "changes data for real, and a wrong DELETE you have to "
+                 + "confirm is a moment's annoyance where a wrong DELETE "
+                 + "already applied is an afternoon with a backup.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Reads never open a transaction, whichever mode you are in — "
+                 + "holding one open for a SELECT would pin a snapshot and keep "
+                 + "the session idle in transaction for as long as you read, "
+                 + "and a read has nothing to undo.")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -33,6 +33,15 @@
   `\?`. Each backslash command expands to an ordinary catalogue query rather
   than a special code path, so it is inspectable and its result is a result set
   like any other. Up and Down walk the history.
+- The console has a **transaction mode**, switchable in the panel and defaulted
+  in Settings ▸ Running. The default is **Transaction**: a write opens one and
+  waits, the prompt gains psql's `=*#`, the bar turns amber and counts what is
+  uncommitted, and nothing is permanent until you press Commit. Auto-commit is
+  the other option, and says so in the bar. Reads never open a transaction in
+  either mode — holding one for a `SELECT` would pin a snapshot and sit idle in
+  transaction for as long as somebody reads, and a read has nothing to undo.
+  A failed statement is reported as an aborted transaction, which is what
+  Postgres does to it, and only Roll Back is offered until it is cleared.
 - The console holds **one long-lived connection**, unlike the analyzer's
   one-shot runs: `SET`, `BEGIN` and temp tables only mean anything if the next
   statement lands on the same backend. It is also the one place in the app that

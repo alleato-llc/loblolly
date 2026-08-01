@@ -5,9 +5,18 @@ import LoblollyEngine
 struct LoblollyApp: App {
     @State private var model = AppModel()
     @State private var themeManager = ThemeManager()
-    @State private var preferences = Preferences()
+    @State private var preferences: Preferences
     @State private var layout = PanelLayout()
-    @State private var console = ConsoleModel()
+    @State private var console: ConsoleModel
+
+    init() {
+        // The console's starting mode is a preference, so the preference has to
+        // exist before the console does.
+        let preferences = Preferences()
+        _preferences = State(initialValue: preferences)
+        _console = State(initialValue:
+            ConsoleModel(defaultMode: preferences.consoleTransactionMode))
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -161,6 +170,10 @@ struct LoblollyApp: App {
         // GUI app launched through `open` has nowhere useful to print to.
         if let path = environment["LOBLOLLY_DUMP_RESULTS"] {
             var lines: [String] = []
+            if environment["LOBLOLLY_CONSOLE"] != nil {
+                lines.append("CONSOLE-TX\t\(console.transaction) "
+                             + "mode=\(console.transactionMode.rawValue)")
+            }
             if let entry = console.entries.last {
                 switch entry.body {
                 case .rows(let rows):

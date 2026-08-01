@@ -81,6 +81,41 @@ struct StatementClassificationTests {
             "WITH gone AS (DELETE FROM t RETURNING *) SELECT * FROM gone").isMutating)
     }
 
+    @Test("Recognises the statements that open and close a transaction",
+          arguments: [
+            ("BEGIN", TransactionEffect.begins),
+            ("begin transaction", .begins),
+            ("START TRANSACTION", .begins),
+            ("COMMIT", .commits),
+            ("END", .commits),
+            ("ROLLBACK", .rollsBack),
+            ("ABORT", .rollsBack),
+            ("SELECT 1", .none),
+            ("UPDATE t SET a = 1", .none),
+            ("", .none),
+          ])
+    func transactionEffects(sql: String, expected: TransactionEffect) {
+        #expect(SQLInspector.transactionEffect(sql) == expected)
+    }
+
+    /// Three statements that read like the end of a transaction and are not.
+    /// Treating them as one would leave the console offering Commit for a
+    /// transaction that is no longer open, or hiding it for one that is.
+    @Test("The lookalikes do not end the transaction", arguments: [
+        "ROLLBACK TO SAVEPOINT before_the_mess",
+        "ROLLBACK TO before_the_mess",
+        "COMMIT PREPARED 'someone-elses'",
+        "ROLLBACK PREPARED 'someone-elses'",
+    ])
+    func transactionLookalikes(sql: String) {
+        #expect(SQLInspector.transactionEffect(sql) == .none)
+    }
+
+    @Test("A leading comment does not hide the effect")
+    func transactionEffectPastComments() {
+        #expect(SQLInspector.transactionEffect("-- here we go\nCOMMIT") == .commits)
+    }
+
     @Test("Strips an existing EXPLAIN prefix in both spellings")
     func stripsExplain() {
         #expect(SQLInspector.strippingExplain("EXPLAIN SELECT 1") == "SELECT 1")

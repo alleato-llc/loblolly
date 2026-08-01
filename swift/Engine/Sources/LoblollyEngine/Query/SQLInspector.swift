@@ -10,6 +10,18 @@ public enum StatementKind: Sendable {
     public var isMutating: Bool { self != .readOnly }
 }
 
+/// Whether a statement opens, closes, or leaves alone the transaction around
+/// it.
+public enum TransactionEffect: Sendable, Equatable {
+    case none
+    case begins
+    case commits
+    case rollsBack
+
+    /// Whether this leaves no transaction open afterwards.
+    public var ends: Bool { self == .commits || self == .rollsBack }
+}
+
 public enum SQLInspector {
     /// Determines whether running this statement under `EXPLAIN ANALYZE` would
     /// change data.
@@ -41,6 +53,36 @@ public enum SQLInspector {
             return .mutating
         default:
             return .unknown
+        }
+    }
+
+    /// What a statement does to the surrounding transaction.
+    ///
+    /// The console tracks whether a transaction is open so it can offer Commit
+    /// and Roll Back, and it has to notice a `BEGIN` the person typed
+    /// themselves as well as the one it issues on their behalf.
+    public static func transactionEffect(_ sql: String) -> TransactionEffect {
+        let tokens = SQLTokenizer.tokenize(sql).filter { $0.kind != .comment }
+        guard let first = tokens.first else { return .none }
+
+        /// The next real word, for the forms that only *look* like they end a
+        /// transaction.
+        let second = tokens.dropFirst().first?.text.lowercased()
+
+        switch first.text.lowercased() {
+        case "begin", "start":
+            return .begins
+        case "commit", "end":
+            // `COMMIT PREPARED 'x'` finishes somebody else's prepared
+            // transaction and leaves this session exactly where it was.
+            return second == "prepared" ? .none : .commits
+        case "rollback", "abort":
+            // `ROLLBACK TO SAVEPOINT` rewinds within the transaction rather
+            // than ending it, and `ROLLBACK PREPARED` is another session's.
+            if second == "to" || second == "prepared" { return .none }
+            return .rollsBack
+        default:
+            return .none
         }
     }
 

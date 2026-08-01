@@ -114,6 +114,19 @@ final class Preferences {
         }
     }
 
+    /// What the console starts in.
+    ///
+    /// Defaults to requiring a commit. The console is the one place in the app
+    /// that changes data for real, and a wrong `DELETE` you have to confirm is
+    /// a moment's annoyance where a wrong `DELETE` already applied is an
+    /// afternoon with a backup.
+    var consoleTransactionMode: ConsoleTransactionMode {
+        didSet {
+            UserDefaults.standard.set(
+                consoleTransactionMode.rawValue, forKey: Self.consoleModeKey)
+        }
+    }
+
     static let fetchLimitChoices = [500, 2_000, 10_000, 50_000]
     static let pageSizeChoices = [25, 50, 100, 250, 500]
 
@@ -142,6 +155,7 @@ final class Preferences {
     private static let collectRowsKey = "dev.loblolly.run.collectRows"
     private static let fetchLimitKey = "dev.loblolly.run.fetchLimit"
     private static let pageSizeKey = "dev.loblolly.run.pageSize"
+    private static let consoleModeKey = "dev.loblolly.console.transactionMode"
 
     init() {
         let defaults = UserDefaults.standard
@@ -156,6 +170,8 @@ final class Preferences {
         resultFetchLimit = storedLimit > 0 ? storedLimit : 2_000
         let storedPageSize = defaults.integer(forKey: Self.pageSizeKey)
         resultPageSize = storedPageSize > 0 ? storedPageSize : 100
+        consoleTransactionMode = defaults.string(forKey: Self.consoleModeKey)
+            .flatMap(ConsoleTransactionMode.init(rawValue:)) ?? .manual
     }
 
     func isCollapsed(_ section: String, byDefault: Bool) -> Bool {
