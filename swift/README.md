@@ -16,8 +16,16 @@ what happened, and a two-way link between the plan and the SQL that produced it.
 ├──────────────┤                         │                  │
 │  breakdown   │                         │                  │
 │  bar / node  │                         │                  │
-└──────────────┴─────────────────────────┴──────────────────┘
+├──────────────┴─────────────────────────┴──────────────────┤
+│  output: returned rows · plan JSON · psql console         │
+└───────────────────────────────────────────────────────────┘
 ```
+
+Every panel has a collapse button and a maximise button. Maximising is a
+*swap*: the panel trades places with whatever is in the middle, so nothing
+leaves the screen and pressing it again puts both back. The one panel that
+cannot be collapsed is whichever is currently in the middle — that would leave
+the window's largest area showing a title bar and nothing else.
 
 ## The name
 
@@ -96,18 +104,28 @@ hairline accent success warn danger` — and everything else is **derived**:
 | panel / card / vignette | `surface` and `bg`, blended |
 | SQL syntax | `accent` (keyword), `warn` (string), `success`+`warn` (number) |
 
-Two of those derivations exist because of specific palettes, and tests pin them:
+The greys are derived by **contrast target**, not by blend fraction, and that
+distinction is the whole ballgame. A fraction is a distance in colour space, so
+the same one lands on a different contrast ratio in every palette: the step
+that read as pleasantly quiet on GitHub Light put Solarized Light's tertiary
+text at 1.56:1, which is not faint but invisible. Each grey now walks from the
+primary text colour toward the panel and stops when WCAG contrast reaches its
+target, so every palette lands in the same place. `textPrimary` gains a 5.5:1
+floor — a no-op on eight palettes, and the fix for both Solarized variants,
+whose `ink` is below the body-text minimum against their own panel before
+anything is derived from it.
+
+One derivation exists because of a single palette, and a test pins it:
 **Phosphor** defines `accent` and `success` as the same green, so numbers are
-shifted toward `warn` or keywords and numbers would render identically;
-**Nord**'s `muted` sits only 0.07 luminance above its `surface`, so tertiary
-text is derived as a fraction of the distance back to the panel rather than a
-fixed step toward the background, which would sink it into the panel.
+shifted toward `warn` or keywords and numbers would render identically. Tests
+also check text drawn *over* a heat bar, since a tint spends contrast the panel
+would otherwise provide.
 
 Custom themes: drop a JSON file into
 `~/Library/Application Support/Loblolly/Themes/` and relaunch. The file's own
 `isDark` decides which picker it joins. Format matches the bundled files in
-`Themes/`, and the `HexColor` encoding is shared with the sibling `soroban`
-project.
+`../themes/`, and the `HexColor` encoding is shared with the sibling `soroban`
+project — see [`docs/PALETTE.md`](../docs/PALETTE.md).
 
 **The breakdown pane ranks every node.** Under the SQL editor, one bar per plan
 node showing its share of the query's work — the row itself is the bar, filled
@@ -129,7 +147,7 @@ rows grow to fit and the pane scrolls horizontally instead. Every row takes the
 width of the widest one, which is what keeps the `%` and time columns aligned
 and bars of equal share the same length.
 
-**The output panel** across the bottom has two tabs. **Plan JSON** is exactly
+**The output panel** across the bottom has three tabs. **Plan JSON** is exactly
 what the server sent; everything the app says is an interpretation of that
 document, and having it a click away is what makes the interpretation
 checkable. It is a foldable outline rather than a wall of text — a plan is deep
@@ -155,6 +173,16 @@ Reading stops at the fetch cap — the rows are collected in one pass inside the
 rolled-back transaction, so there is nothing left to ask for more from
 afterwards. NULL is drawn differently from an empty string, because they are
 different values.
+
+**Terminal** is a psql-style console against the same connection: `\dt`,
+`\di`, `\d name`, `\l`, `\dn`, `\conninfo`, `\x`, `\timing`, `\?`,
+history on the arrow keys, and any SQL you type. Each backslash command expands
+to an ordinary catalogue query rather than a special code path, so it is
+inspectable, its result is a result set like any other, and adding one is a
+matter of writing SQL. It holds one long-lived connection — `SET`, `BEGIN` and
+temp tables mean nothing if the next statement lands on a different backend —
+and it is the one place in the app that does not roll back for you. See
+[Safety](#safety) for what it does instead.
 
 **Explain and Explain Analyze can be separate buttons.** By default one button
 runs whatever the options menu says, ANALYZE included. **Settings ▸ Running**
@@ -228,6 +256,12 @@ working from good information, what spilled to disk, and the highest-value
 changes to make. The Findings tab lists every rule that fired, ranked worst
 first, each with what was measured and what to do about it.
 
+Eighteen rules exist, ranked `info` through `critical`; the catalogue with its
+thresholds lives in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) rather
+than here, because a second implementation has to match it. They stay quiet on
+small numbers by design — a healthy plan should produce an empty list, not a
+wall of technically-true trivia.
+
 **Query linking.** Selecting a plan node lights up its whole footprint in the
 SQL, at three strengths of the same colour:
 
@@ -269,6 +303,20 @@ query pane warns before you run anything that writes.
 A `statement_timeout` (default 60s) is applied so a runaway query cannot wedge
 the app.
 
+**The console is the deliberate exception.** A console that quietly undid your
+`INSERT` would be worse than one that runs it — you would believe it had
+worked. So it does not roll back for you; it offers a choice about *when* a
+write becomes permanent. By default a write opens a transaction and waits, the
+prompt becomes `db=*#`, and nothing is permanent until you press Commit.
+Auto-commit is one switch away and says so while it is on. Reads never open a
+transaction in either mode: holding one for a `SELECT` would pin a snapshot and
+sit idle in transaction for as long as you read, and a read has nothing to undo.
+
+Collecting result rows also runs the statement a second time, which is why it
+is off by default, and why it never happens for a statement that writes — a
+second `INSERT` can fail on a constraint the first one satisfied, turning a good
+analysis into an error.
+
 ## The test database
 
 `docker/` builds a deliberately imperfect e-commerce schema — the flaws are
@@ -281,24 +329,30 @@ load-bearing, so don't "fix" them:
 - `work_mem` is 4MB, so realistic sorts spill (`external merge`, ~12MB of temp files)
 - `events` is partitioned across 20 monthly partitions with no index on `customer_id`
 
-Eight curated queries ship in `Samples/queries.json`, each targeting a specific
-pathology; load them from the **Samples** menu in the query pane.
+Eight curated queries ship in `../fixtures/queries.json`, each targeting a
+specific pathology; load them from the **Samples** menu in the query pane.
+Loading one clears the plan on screen, after offering to save it — a plan
+sitting next to a query it did not come from invites every figure in the
+inspector being read against the wrong text.
 
 ## Development
 
 ```bash
-xcodebuild -project Loblolly.xcodeproj -scheme Loblolly test
+cd Engine && swift test          # the analysis suite: 196 tests, ~0.2s
+cd .. && xcodebuild -project Loblolly.xcodeproj -scheme Loblolly build
 ./scripts/check_layering.py
 ./scripts/check_file_shape.py
 ```
 
-159 tests run against plan JSON captured from the real container rather than
+The tests run against plan JSON captured from the real container rather than
 hand-written fixtures, so the parser is exercised against exactly what Postgres
-17 emits. The whole suite finishes in under half a second.
+17 emits.
 
-That speed comes from the layering: the test target compiles the `Model`,
-`Analysis`, `Layout` and `Query` sources directly. Those layers depend only on
-Foundation, so tests need no host app, no PostgresNIO and no window server.
+That speed comes from the split: `Engine/` is a plain SwiftPM package with no
+dependencies at all, so `swift test` needs no Xcode, no PostgresNIO and no
+window server. If anything in the analysis ever smuggled in a SwiftUI import,
+that command is where it would surface. The app target has no tests of its own
+by design — everything testable lives in the engine.
 
 **The Xcode project is generated.** Edit `project.yml` and run
 `xcodegen generate`; `Loblolly.xcodeproj` is gitignored and must never be
@@ -334,35 +388,67 @@ connection settings. Neither would have been caught by a size rule.
 
 Full rules in [CLAUDE.md](CLAUDE.md).
 
-Environment hooks for demos and screenshots:
+Environment hooks, for demos and for checking things the UI cannot be driven to
+show. They exist because a GUI app has nowhere useful to print to, and the
+database path is exactly where a bug hides in plain sight — the binary-format
+decoding bug was found this way, not by reading the code.
 
 | Variable | Effect |
 |---|---|
-| `LOBLOLLY_DEMO_PLAN=<name>` | load a bundled plan from `Samples/` — no database needed |
-| `LOBLOLLY_AUTORUN=1` | run the current query on launch |
+| `LOBLOLLY_DEMO_PLAN=<name>` | load a bundled plan from `fixtures/plans/` — no database needed |
+| `LOBLOLLY_AUTORUN=1` | run the current query on launch, with ANALYZE |
+| `LOBLOLLY_CONSOLE=<command>` | run one console command on launch |
+| `LOBLOLLY_DUMP_RESULTS=<path>` | write what came back to a file |
 | `LOBLOLLY_SELECT=<id>` | select a node on launch |
+
+The app is sandboxed, so a dump path has to be inside its container —
+`~/Library/Containers/dev.loblolly.Loblolly/Data/tmp/…`. Pass them with
+`open --env`:
+
+```bash
+open --env 'LOBLOLLY_CONSOLE=\dt shop.' \
+     --env "LOBLOLLY_DUMP_RESULTS=$HOME/Library/Containers/dev.loblolly.Loblolly/Data/tmp/out.tsv" \
+     Loblolly.app
+```
 
 ### Layout
 
 ```
-Sources/Loblolly/
-  Model/      JSON decoding, plan tree, per-node metrics, formatting,
-              palettes and their derived roles
-  Analysis/   diagnostic rules, prose summary generation
-  Layout/     tidy-tree geometry
-  Query/      SQL lexer, plan↔query linking, statement classification
-  Database/   PostgresNIO connection, EXPLAIN execution, Keychain
-  Design/     Theme (palette -> SwiftUI), ThemeManager, depth/elevation model
-  Views/      SwiftUI canvas, panes, NSTextView-backed SQL editor
+swift/
+  Engine/                       a SwiftPM package, Foundation only
+    Sources/LoblollyEngine/
+      Model/      JSON decoding, plan tree, per-node metrics, formatting,
+                  palettes and their derived roles, plan archiving,
+                  the JSON outline
+      Analysis/   diagnostic rules, metric and node vocabularies,
+                  prose summary, breakdown rows
+      Layout/     tidy-tree geometry
+      Query/      SQL lexer, plan↔query linking, statement and transaction
+                  classification, console command parsing
+    Tests/LoblollyEngineTests/  fixtures resolved from the repo root
 
-Tests/LoblollyTests/   fixtures captured from the live container
-Samples/                plan JSON + curated problem queries
-                        (rule-*.json force one diagnostic each)
-Themes/                 the ten bundled palettes
-docker/                 test database: schema, seed, deliberate flaws
-scripts/                check_layering.py, check_file_shape.py
-CLAUDE.md               project rules
+  App/Sources/
+    App/          AppModel, panel layout, preferences, console state
+    Database/     PostgresNIO connection, EXPLAIN execution, the console
+                  session, cell decoding, Keychain
+    Design/       Theme (palette → SwiftUI), ThemeManager, depth model
+    Views/        canvas, panes, NSTextView-backed SQL editor
+      Canvas/     edges, legend, empty state
+      Inspector/  the three analysis tabs and their sections
+      Output/     results table, JSON outline, console
+      Settings/   connection, running, theme, inspector
+
+  scripts/        check_layering.py, check_file_shape.py
+  project.yml     XcodeGen input; the .xcodeproj is generated and gitignored
+  salpa.yaml      release lifecycle (test and lint stages are real)
+  CLAUDE.md       implementation rules
 ```
+
+The shared assets live at the repo root rather than here, because they are the
+contract between implementations: `../fixtures/` (captured plan JSON and the
+sample queries), `../themes/` (the ten palettes), `../docker/` (the test
+database), `../docs/` (what a port would have to match). The app bundles
+`../fixtures` and `../themes` as folder resources.
 
 ## Known limitations
 
@@ -378,3 +464,16 @@ CLAUDE.md               project rules
   yet. It needs run history and node matching across two trees.
 - The breakdown pane has no collapsible subtrees, so a very large plan is a long
   list. Fine at the ≤18 nodes these fixtures produce.
+- **The console is SQL, not a shell.** `\dt`, `\d` and friends are there, but
+  there is no `psql` process and no shell commands: the app is sandboxed, and a
+  sandboxed child cannot read your files or run Homebrew binaries. A real
+  terminal would mean removing the App Sandbox, which is not a change to make
+  quietly.
+- **Result rows are paged over what was fetched, not over the table.** The rows
+  are read in one pass inside the transaction that is then rolled back, so
+  there is nothing left to ask for more from. The fetch cap is the real
+  boundary and the pager says when it was hit; server-side paging would mean
+  holding that transaction and its locks open for as long as somebody browses.
+- **No release binaries.** There is no signing identity, so the only way in is
+  building from source. `salpa.yaml` marks its build and publish stages
+  `UNVERIFIED` for the same reason.

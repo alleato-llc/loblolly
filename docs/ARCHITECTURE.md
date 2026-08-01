@@ -10,8 +10,11 @@ because it is where a second implementation would reuse the most thinking.
 
 **The engine** turns `EXPLAIN` JSON into an opinion. Parsing, the plan model,
 derived per-node metrics, the diagnostic rules, the metric and node
-vocabularies, tidy-tree layout geometry, and the SQL lexer used for linking.
-None of it touches a UI framework or a database driver.
+vocabularies, tidy-tree layout geometry, the SQL lexer used for linking, and
+the smaller text jobs that turn out to be domain work in disguise: archiving a
+plan with its query, folding the document into an outline, classifying what a
+statement does to the surrounding transaction, parsing console commands. None
+of it touches a UI framework or a database driver.
 
 **The host** connects to Postgres, runs the statement, and draws the result. It
 decides nothing about what a plan *means*.
@@ -34,10 +37,17 @@ EXPLAIN JSON
    ├─► diagnose         → ranked findings
    ├─► summarise        → prose
    ├─► lay out          → tidy-tree geometry
-   └─► link             → plan nodes ↔ ranges in the SQL text
+   ├─► link             → plan nodes ↔ ranges in the SQL text
+   └─► outline          → the document as a foldable tree
    ▼
 host renders
 ```
+
+The rule of thumb for what belongs where: if getting it wrong would make two
+implementations *disagree about a plan*, it is engine work. Sorting a
+dictionary for display sounds like presentation and is not — a dictionary has
+no order, so somebody has to choose one, and that choice should not be made
+twice.
 
 ## Facts a port must get right
 
@@ -86,7 +96,7 @@ produces, and `auto_explain` output opens with its query already attached.
 
 ## Diagnostics
 
-Seventeen rules, ranked by severity (`info`, `low`, `moderate`, `high`,
+Eighteen rules, ranked by severity (`info`, `low`, `moderate`, `high`,
 `critical`). Thresholds are one implementation's judgement, not part of the
 contract — but a port that ships wildly different ones is a different tool.
 
@@ -139,3 +149,38 @@ See [PALETTE.md](PALETTE.md).
 wrapped in a transaction that is always rolled back — that is what makes it safe
 to analyze an `UPDATE` or a `DELETE`. A statement timeout should bound a runaway
 query. Both belong in the host.
+
+Two consequences a port meets as soon as it goes past the plan itself:
+
+**Showing the statement's rows costs a second execution.** `EXPLAIN ANALYZE`
+runs the query and discards its output; the plan is all it hands back, and
+there is no way to get both from one execution. So collecting rows means
+running the statement again — which should be opt-in, should never happen for a
+statement that writes (a second `INSERT` can fail on a constraint the first one
+satisfied), and must happen *after* the measured run, or it warms the cache and
+flatters the timings it was supposed to leave alone.
+
+**A console is not the analyzer and should not behave like one.** Always
+rolling back is right for a tool you point at production; a console that
+quietly undid your `INSERT` would be worse than one that runs it, because you
+would believe it had worked. Offer a choice about *when* a write becomes
+permanent instead, and default to requiring a commit. Two details are easy to
+get wrong: reads should not open a transaction at all — holding one for a
+`SELECT` pins a snapshot and sits idle-in-transaction for as long as somebody
+reads, and a read has nothing to undo — and the state machine has to notice
+transactions the user started themselves, including the three statements that
+*look* like the end of one and are not: `ROLLBACK TO SAVEPOINT` rewinds within
+a transaction, and `COMMIT PREPARED` / `ROLLBACK PREPARED` finish someone
+else's.
+
+## Reading result cells
+
+Worth checking before trusting a grid, whatever driver a port uses. Most
+Postgres drivers request the **binary** wire format wherever a type supports
+it, so reading a cell's raw bytes as text works for `EXPLAIN (FORMAT JSON)` —
+`json` has no binary format — and produces mojibake for every `bigint` and
+`numeric`. Decode each cell as its own type.
+
+Keep SQL `NULL` distinguishable from the empty string, too. They are different
+values, and a grid that renders both as blank hides a distinction Postgres was
+careful to make.

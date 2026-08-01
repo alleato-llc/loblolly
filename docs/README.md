@@ -5,7 +5,7 @@ disagrees with something in here, one of the two has a bug.
 
 | | |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | The engine/host boundary, the plan model, the `EXPLAIN` semantics a port has to get right, and the diagnostics catalogue |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | The engine/host boundary, the plan model, the `EXPLAIN` semantics a port has to get right, the diagnostics catalogue, and the traps past the plan itself — running a statement safely, reading result cells, what a console owes the user |
 | [PALETTE.md](PALETTE.md) | The theme JSON format and the rules for deriving everything the nine roles do not cover |
 
 Implementation-specific documentation lives with the implementation:

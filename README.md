@@ -2,8 +2,9 @@
 
 Tooling for reading Postgres `EXPLAIN` and `EXPLAIN ANALYZE` output: a plan
 graph where severity and cost are encoded as depth, a written explanation of
-what the planner did and why, and a two-way link between the plan and the SQL
-that produced it.
+what the planner did and why, a two-way link between the plan and the SQL that
+produced it — and, underneath, the document the server actually sent, the rows
+the statement returned, and a psql-style console against the same connection.
 
 ## The name
 

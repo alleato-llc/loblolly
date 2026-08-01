@@ -33,10 +33,11 @@ suppressed, because the card had its own copy of the rule. Centralising the
 
 ### The other reason: testability
 
-The test target compiles `Model`, `Analysis`, `Layout` and `Query` only — no
-host app, no PostgresNIO, no window server, so the suite runs in well under a
-second. **Anything in `Views/` is unreachable from a test.** Logic put there is
-logic that cannot be asserted on.
+`Engine/` is a SwiftPM package with no dependencies, so `swift test` runs the
+whole analysis suite with no Xcode, no PostgresNIO and no window server, in
+about a fifth of a second. **Anything in `App/` is unreachable from a test** —
+the app target has none, by design. Logic put there is logic that cannot be
+asserted on, which is the practical reason the rule above is a rule.
 
 ### Enforcement
 
@@ -92,18 +93,21 @@ two unrelated actors — judgement still applies.
 - **The Xcode project is generated.** Edit `project.yml`, then run
   `xcodegen generate`. Never edit `Loblolly.xcodeproj` — it is gitignored.
   New source files need a regenerate before they compile.
-- **Fixtures are real output.** Everything in `Samples/` was captured from the
-  Docker container with the exact option string the app sends. Do not
+- **Fixtures are real output.** Everything in `../fixtures/plans/` was captured
+  from the Docker container with the exact option string the app sends. Do not
   hand-write plan JSON for tests unless the case cannot occur in practice
   (a self-join, an unreachable node type).
 - **The test database's flaws are load-bearing.** Missing indexes, the
   `STATISTICS 1` on `orders.status`, the never-analyzed `reviews` table and the
   4MB `work_mem` all exist to produce specific pathologies. Do not "fix" them.
 - **Themes derive, they do not hardcode.** A palette carries nine semantic
-  roles; every other colour is computed from them in `Engine/Sources/LoblollyEngine/Model/Palette.swift`, and
-  tested against all ten shipped palettes. Never add a literal colour to a view
-  — the awkward palettes (Phosphor's identical accent/success, Nord's low-
-  contrast muted) are exactly what those tests catch.
+  roles; every other colour is computed from them in
+  `Engine/Sources/LoblollyEngine/Model/Palette.swift`, and tested against all
+  ten shipped palettes. Never add a literal colour to a view — the awkward
+  palettes (Phosphor's identical accent/success, Nord's low-contrast muted) are
+  exactly what those tests catch. Derive by **contrast target**, not by blend
+  fraction: a fraction lands on a different ratio in every palette, which is
+  how Solarized Light's tertiary text once ended up at 1.56:1.
 - **One vocabulary.** A node is named by `PlanNode.title` everywhere — card,
   inspector, findings, breakdown, glossary. A colour means one thing:
   `Theme.heat` is share of work, the severity ramp is how bad something is.

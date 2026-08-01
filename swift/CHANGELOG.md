@@ -22,6 +22,14 @@
 
 ### Added
 
+- Documentation brought level with the code. `README.md` had drifted furthest:
+  its source tree still described the pre-monorepo layout, the test count and
+  command predated the engine package, and the theme section still explained
+  the blend-fraction derivation that contrast targets replaced. The output
+  panel, the console, the panel chrome and the split run buttons are described;
+  the diagnostics catalogue is linked rather than duplicated, since a port has
+  to match it.
+
 - **Every panel maximises and collapses.** Maximising is a swap: the panel
   trades places with whatever is in the middle, so nothing goes off screen and
   the gesture is its own inverse. Collapsing folds a panel to its title bar.

@@ -18,6 +18,20 @@ makes two implementations comparable. Changing them affects every port.
   project. Nine semantic roles plus `isDark`; everything else is derived by the
   implementation.
 - **`docker/`** flaws are deliberate. See the README.
+- **`docs/`** is what a port would have to match, not a description of the
+  Swift app. Something belongs there when getting it wrong would make two
+  implementations disagree about a plan; otherwise it belongs in the
+  implementation's own README.
+
+## Verify against the database, not against the code
+
+The parts that touch Postgres are where reading the code proves least. Two real
+bugs shipped past review and were caught by running the thing: result cells
+decoded as raw text, which is correct for `EXPLAIN`'s `json` and mojibake for
+every `bigint`, and an elapsed-time calculation that dropped whole seconds. The
+app has launch hooks (`LOBLOLLY_CONSOLE`, `LOBLOLLY_DUMP_RESULTS`, …) for
+exactly this; see `swift/README.md`. If a change touches the driver, run it
+against the container before saying it works.
 
 ## Tooling scripts are Python
 

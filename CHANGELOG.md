@@ -27,6 +27,15 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 ### Changed
 
 - Committed scripts are Python, not shell. Recorded in `CLAUDE.md`.
+- `docs/ARCHITECTURE.md` gained the traps that appear once a port goes past the
+  plan itself: showing the statement's rows costs a second execution and must
+  come *after* the measured run; a console should not roll back the way the
+  analyzer does, and its transaction tracking has to survive the three
+  statements that look like the end of one and are not; and result cells must
+  be decoded per type, because drivers ask for the binary wire format wherever
+  a type has one — correct for `EXPLAIN`'s `json`, mojibake for `bigint`.
+- `CLAUDE.md`: a rule about verifying database work by running it. Both of the
+  bugs above passed review and were caught against the container.
 - `docs/ARCHITECTURE.md` records two more things a port has to get right: query
   links are offsets and expire with the text, and a saved plan carries its
   statement under `Query Text` (the `auto_explain` key).
