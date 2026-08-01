@@ -26,6 +26,21 @@
   the statement returned, and the plan JSON exactly as the server sent it. The
   analysis in the other panes is an interpretation of that JSON, and having the
   source beside it is what makes the interpretation checkable.
+- The results tab is a real table filling the panel: draggable column dividers,
+  an adjustable row height, click-to-select rows, ⌘C and a context menu that
+  copies a row, the page, the selection or everything as tab-separated text
+  (NULL copies as empty, not as the word, so a spreadsheet does not turn a
+  missing value into a string).
+- The grid **pages** rather than stopping at a limit. The fetch cap and the
+  page size are separate settings and mean different things: the page size is
+  how much is on screen, the cap is the real boundary. Paging happens over what
+  was fetched because the rows are read in one pass inside a transaction that
+  is then rolled back — server-side paging would mean holding that transaction
+  and its locks open for as long as someone browses.
+- The plan tab is a **foldable outline**: expand and collapse any node, expand
+  or collapse a branch, copy a branch as JSON. A plan is a deep document with
+  a few interesting keys per level, so folding is the navigation. A Text
+  toggle keeps the flat document for select-all and search.
 - Result rows are opt-in (**Settings ▸ Running**), because they cost a second
   execution: `EXPLAIN ANALYZE` runs the statement and discards its output, so
   the only way to show rows is to run it again. The plan is measured first, so

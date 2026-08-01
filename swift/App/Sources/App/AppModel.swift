@@ -58,6 +58,11 @@ final class AppModel {
         planJSON.map(PlanArchive.prettyPrinted)
     }
 
+    /// The same document as a foldable tree. Built once per plan rather than
+    /// per redraw: it is a full walk of the document, and the outline view
+    /// reads it on every frame.
+    private(set) var planOutline: JSONOutlineNode?
+
     /// Whether there is anything on screen that discarding would lose.
     var hasResults: Bool { document != nil }
 
@@ -267,6 +272,7 @@ final class AppModel {
     func clearResults() {
         document = nil
         planJSON = nil
+        planOutline = nil
         queryResult = nil
         resultAbsence = .noRun
         lastRunUsedAnalyze = false
@@ -305,6 +311,7 @@ final class AppModel {
     private func apply(_ document: ExplainDocument, queryText: String, json: String) {
         self.document = document
         self.planJSON = json
+        self.planOutline = JSONOutline.build(json: json)
         let findings = DiagnosticEngine.analyze(document)
         self.findings = findings
 

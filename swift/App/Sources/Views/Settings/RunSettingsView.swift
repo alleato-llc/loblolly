@@ -68,12 +68,23 @@ struct RunSettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
-                Text("Stop after")
+                Text("Fetch at most")
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.textSecondary)
-                Picker("", selection: Bindable(preferences).resultRowLimit) {
-                    ForEach(Preferences.rowLimitChoices, id: \.self) { limit in
+                Picker("", selection: Bindable(preferences).resultFetchLimit) {
+                    ForEach(Preferences.fetchLimitChoices, id: \.self) { limit in
                         Text("\(limit) rows").tag(limit)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+
+                Text("and show")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.textSecondary)
+                Picker("", selection: Bindable(preferences).resultPageSize) {
+                    ForEach(Preferences.pageSizeChoices, id: \.self) { size in
+                        Text("\(size) per page").tag(size)
                     }
                 }
                 .labelsHidden()
@@ -81,10 +92,21 @@ struct RunSettingsView: View {
             }
             .disabled(!preferences.collectsResultRows)
 
-            Text("Rows are streamed and reading stops at the limit, so a large "
-                 + "table costs the first page rather than all of it. Statements "
-                 + "that write are never re-run: a second INSERT can fail on a "
-                 + "constraint the first one satisfied, which would turn a good "
+            // The two numbers do different jobs and it is worth being clear
+            // which is the real boundary.
+            Text("The grid pages through everything fetched, so the page size is "
+                 + "only how much is on screen at once. The fetch limit is the real "
+                 + "boundary: rows are read in one pass inside the transaction, "
+                 + "which is then rolled back and the connection closed, so there "
+                 + "is nothing left to ask for more from. Paging on the server "
+                 + "would mean holding that transaction — and its locks — open for "
+                 + "as long as someone browses.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Statements that write are never re-run: a second INSERT can fail "
+                 + "on a constraint the first one satisfied, which would turn a good "
                  + "analysis into an error.")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.textTertiary)

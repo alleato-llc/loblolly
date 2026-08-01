@@ -50,6 +50,58 @@ struct QueryResult: Sendable, Hashable {
     }
 
     static let nullPlaceholder = "NULL"
+
+    // MARK: - Paging
+
+    /// Rows are paged in the grid rather than truncated on screen.
+    ///
+    /// Paging is over what was *fetched*, not over the table: the rows were
+    /// collected in one pass inside a transaction that has since been rolled
+    /// back, and the connection is closed. Paging on the server would mean
+    /// either holding that transaction open across pages -- keeping locks for
+    /// as long as someone browses -- or re-running the statement per page.
+    /// Neither is worth it, so the fetch cap is the real boundary and the pager
+    /// says when it was hit.
+    func pageCount(size: Int) -> Int {
+        guard size > 0 else { return 1 }
+        return max(1, Int(ceil(Double(rows.count) / Double(size))))
+    }
+
+    func page(_ index: Int, size: Int) -> [(offset: Int, row: [String?])] {
+        guard size > 0, !rows.isEmpty else { return [] }
+        let start = min(max(0, index) * size, rows.count)
+        let end = min(start + size, rows.count)
+        return (start..<end).map { (offset: $0, row: rows[$0]) }
+    }
+
+    // MARK: - Copying
+
+    /// Rows as tab-separated text: what a spreadsheet and every other SQL tool
+    /// expect on the clipboard.
+    ///
+    /// NULL becomes empty rather than the word "NULL" -- pasting the literal
+    /// text into a spreadsheet would turn a missing value into a string that
+    /// looks like data.
+    func tabSeparated(rowIndices: [Int], includeHeader: Bool) -> String {
+        var lines: [String] = []
+        if includeHeader { lines.append(columns.joined(separator: "\t")) }
+        for index in rowIndices where rows.indices.contains(index) {
+            lines.append(rows[index].map { $0 ?? "" }.joined(separator: "\t"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    var allRowIndices: [Int] { Array(rows.indices) }
+
+    /// Which rows a copy should take: the selection when there is one, the
+    /// visible page otherwise.
+    ///
+    /// The selection is a set, and a set has no order — pasting rows in
+    /// whatever order the hash produced would be nonsense, so it is sorted back
+    /// into table order here.
+    func copyTargets(selection: Set<Int>, page: [Int]) -> [Int] {
+        selection.isEmpty ? page : selection.sorted()
+    }
 }
 
 /// Why there is nothing in the results tab, when there is nothing.

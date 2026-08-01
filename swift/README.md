@@ -130,9 +130,19 @@ width of the widest one, which is what keeps the `%` and time columns aligned
 and bars of equal share the same length.
 
 **The output panel** across the bottom has two tabs. **Plan JSON** is exactly
-what the server sent, reformatted; everything the app says is an interpretation
-of that document, and having it a click away is what makes the interpretation
-checkable. **Results** is what the statement returned.
+what the server sent; everything the app says is an interpretation of that
+document, and having it a click away is what makes the interpretation
+checkable. It is a foldable outline rather than a wall of text — a plan is deep
+and has a few interesting keys per level, so collapsing the subtree you have
+finished with *is* the navigation. Any branch copies out as JSON, and a Text
+toggle gives the flat document back for select-all and search.
+
+**Results** is what the statement returned, as a table that fills the panel:
+draggable column dividers, adjustable row height, row selection, and ⌘C or a
+context menu to copy a row, the page, the selection or everything as
+tab-separated text. It **pages** rather than cutting off — page size and fetch
+cap are separate settings, because they mean different things: page size is how
+much is on screen, the cap is the real boundary.
 
 Those rows are not free, and the panel is honest about why. `EXPLAIN ANALYZE`
 executes the statement and throws its output away — the plan is all it hands
@@ -141,8 +151,10 @@ That is opt-in in **Settings ▸ Running**, roughly doubles what an analysis
 costs, and never happens for a statement that writes, where a second run could
 fail on a constraint the first one satisfied. The plan is measured *before* the
 extra run, so collecting rows cannot warm the cache and flatter the timings.
-Reading stops at a row limit, and NULL is drawn differently from an empty
-string, because they are different values.
+Reading stops at the fetch cap — the rows are collected in one pass inside the
+rolled-back transaction, so there is nothing left to ask for more from
+afterwards. NULL is drawn differently from an empty string, because they are
+different values.
 
 **Explain and Explain Analyze can be separate buttons.** By default one button
 runs whatever the options menu says, ANALYZE included. **Settings ▸ Running**

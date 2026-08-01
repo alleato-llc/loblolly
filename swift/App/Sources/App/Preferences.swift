@@ -95,20 +95,32 @@ final class Preferences {
         }
     }
 
-    /// How many rows to keep. Reading stops there rather than buffering a
-    /// million rows into a grid nobody will scroll.
-    var resultRowLimit: Int {
+    /// How many rows to read before stopping.
+    ///
+    /// A ceiling on the fetch, not on what is visible: the grid pages through
+    /// everything collected. It exists because the rows are read in one pass
+    /// inside a transaction that is then rolled back, so "fetch more later" is
+    /// not available -- see `QueryResult.pageCount(size:)`.
+    var resultFetchLimit: Int {
         didSet {
-            UserDefaults.standard.set(resultRowLimit, forKey: Self.rowLimitKey)
+            UserDefaults.standard.set(resultFetchLimit, forKey: Self.fetchLimitKey)
         }
     }
 
-    static let rowLimitChoices = [100, 500, 1_000, 5_000]
+    /// Rows per page in the grid.
+    var resultPageSize: Int {
+        didSet {
+            UserDefaults.standard.set(resultPageSize, forKey: Self.pageSizeKey)
+        }
+    }
+
+    static let fetchLimitChoices = [500, 2_000, 10_000, 50_000]
+    static let pageSizeChoices = [25, 50, 100, 250, 500]
 
     /// The limit to pass to a run, or nil when rows are not wanted -- which is
     /// what tells the service not to execute the statement a second time.
     var rowLimitIfCollecting: Int? {
-        collectsResultRows ? resultRowLimit : nil
+        collectsResultRows ? resultFetchLimit : nil
     }
 
     /// Sections the user has explicitly opened or closed, `true` for closed.
@@ -128,7 +140,8 @@ final class Preferences {
     private static let sectionsKey = "dev.loblolly.inspector.sections"
     private static let runStyleKey = "dev.loblolly.run.buttonStyle"
     private static let collectRowsKey = "dev.loblolly.run.collectRows"
-    private static let rowLimitKey = "dev.loblolly.run.rowLimit"
+    private static let fetchLimitKey = "dev.loblolly.run.fetchLimit"
+    private static let pageSizeKey = "dev.loblolly.run.pageSize"
 
     init() {
         let defaults = UserDefaults.standard
@@ -139,8 +152,10 @@ final class Preferences {
             .flatMap(RunButtonStyle.init(rawValue:)) ?? .single
         collectsResultRows = defaults.bool(forKey: Self.collectRowsKey)
         // `integer(forKey:)` is 0 when unset, which is not a row count.
-        let storedLimit = defaults.integer(forKey: Self.rowLimitKey)
-        resultRowLimit = storedLimit > 0 ? storedLimit : 500
+        let storedLimit = defaults.integer(forKey: Self.fetchLimitKey)
+        resultFetchLimit = storedLimit > 0 ? storedLimit : 2_000
+        let storedPageSize = defaults.integer(forKey: Self.pageSizeKey)
+        resultPageSize = storedPageSize > 0 ? storedPageSize : 100
     }
 
     func isCollapsed(_ section: String, byDefault: Bool) -> Bool {

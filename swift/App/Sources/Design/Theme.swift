@@ -36,6 +36,16 @@ struct Theme: Equatable, Sendable {
 
     var accent: Color { palette.accent.color }
 
+    // MARK: - Syntax
+    //
+    // The SQL editor takes these as NSColors through `syntaxColor(for:)`; the
+    // JSON outline is plain SwiftUI and wants them as Colors. Same roles, so
+    // the two surfaces cannot drift apart.
+
+    var syntaxKeyword: Color { palette.syntaxKeyword.color }
+    var syntaxString: Color { palette.syntaxString.color }
+    var syntaxNumber: Color { palette.syntaxNumber.color }
+
     // MARK: - Severity
 
     /// Bridges `Analysis`'s `Severity` onto the palette's own level enum, which

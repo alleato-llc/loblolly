@@ -164,9 +164,7 @@ struct ContentView: View {
 
     /// Nil when result rows are switched off, which is what tells the model not
     /// to run the statement a second time.
-    private var rowLimit: Int? {
-        preferences.collectsResultRows ? preferences.resultRowLimit : nil
-    }
+    private var rowLimit: Int? { preferences.rowLimitIfCollecting }
 }
 
 /// Controls which options are passed to `EXPLAIN`.
