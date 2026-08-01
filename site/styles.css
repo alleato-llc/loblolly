@@ -242,7 +242,10 @@ header.site nav a {
    of the app: a picture of an app that does not look like that is worse than
    an honest gap. */
 .shot-pending {
-  aspect-ratio: 16 / 10;
+  /* Deliberately not the 16:10 a real capture will have. An empty frame at
+     the shot's true size is 700px of hatching swallowing the fold; the point
+     is to mark a gap, not to reserve the space. */
+  min-height: 260px;
   display: grid;
   place-content: center;
   gap: 0.4rem;
