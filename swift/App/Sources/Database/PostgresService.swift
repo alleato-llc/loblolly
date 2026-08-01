@@ -177,7 +177,7 @@ actor PostgresService {
                 truncated = true
                 break
             }
-            output.append(row.map(Self.text(from:)))
+            output.append(row.map(PostgresCellText.text(from:)))
         }
 
         // `components` splits into whole seconds *and* a fractional remainder,
@@ -191,57 +191,6 @@ actor PostgresService {
             rows: output,
             isTruncated: truncated,
             duration: milliseconds)
-    }
-
-    /// One cell as text, or nil for SQL NULL.
-    ///
-    /// The bytes cannot simply be read as a string. PostgresNIO asks for the
-    /// *binary* wire format wherever a type supports it, so a `bigint` arrives
-    /// as eight raw bytes and rendering them as characters produces mojibake --
-    /// which is exactly what the first version of this did to every numeric
-    /// column. Each type therefore has to be decoded as itself.
-    ///
-    /// `EXPLAIN (FORMAT JSON)` is unaffected and keeps its own reader: `json`
-    /// has no binary format, so those bytes really are text.
-    private static func text(from cell: PostgresCell) -> String? {
-        guard cell.bytes != nil else { return nil }
-
-        switch cell.dataType {
-        case .int2:
-            return (try? cell.decode(Int16.self)).map(String.init)
-        case .int4:
-            return (try? cell.decode(Int32.self)).map(String.init)
-        case .int8:
-            return (try? cell.decode(Int64.self)).map(String.init)
-        case .float4:
-            return (try? cell.decode(Float.self)).map { "\($0)" }
-        case .float8:
-            return (try? cell.decode(Double.self)).map { "\($0)" }
-        case .numeric:
-            return (try? cell.decode(Decimal.self)).map { "\($0)" }
-        case .bool:
-            // `t` / `f`, as psql prints them.
-            return (try? cell.decode(Bool.self)).map { $0 ? "t" : "f" }
-        case .uuid:
-            return (try? cell.decode(UUID.self))?.uuidString.lowercased()
-        case .date, .timestamp, .timestamptz:
-            // Formatted here rather than through a shared formatter: an
-            // ISO8601DateFormatter is not Sendable, and this runs off the main
-            // actor.
-            return (try? cell.decode(Date.self)).map {
-                $0.formatted(.iso8601.year().month().day()
-                    .dateTimeSeparator(.space)
-                    .time(includingFractionalSeconds: false))
-            }
-        case .bytea:
-            return (try? cell.decode([UInt8].self))
-                .map { "\\x" + $0.map { String(format: "%02x", $0) }.joined() }
-        default:
-            // Text, varchar, json, enums, arrays, and anything the server sends
-            // in text format because it has no binary encoding.
-            guard var buffer = cell.bytes else { return nil }
-            return buffer.readString(length: buffer.readableBytes)
-        }
     }
 
 

@@ -9,6 +9,7 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(ThemeManager.self) private var themeManager
     @Environment(Preferences.self) private var preferences
+    @Environment(PanelLayout.self) private var layout
     /// Feeds `ThemeManager` the system appearance so "System" mode has
     /// something to resolve against. Reading it here beats observing
     /// `NSApp.effectiveAppearance` directly: SwiftUI already tracks it and
@@ -30,7 +31,7 @@ struct ContentView: View {
             VSplitView {
                 panes
                     .frame(minHeight: 320)
-                ResultsPane()
+                PanelHost(slot: .bottom)
                     .frame(minHeight: 34, idealHeight: 220)
             }
         }
@@ -63,28 +64,30 @@ struct ContentView: View {
 
     private var panes: some View {
         HSplitView {
-            // The canvas has layout priority, so it takes all the slack in
-            // a wide window. That leaves the side panes at whatever their
-            // *minimum* is -- HSplitView does not reliably honour
-            // idealWidth here. The minimum therefore has to be a width the
-            // pane is actually usable at: below about 380pt, ordinary SQL
-            // wraps mid-expression and becomes hard to read.
-            // The query and the breakdown are two views of the same plan,
-            // so they share a column and a draggable divider rather than
-            // competing for the window's width.
+            // The middle has layout priority, so it takes all the slack in a
+            // wide window. That leaves the side panes at whatever their
+            // *minimum* is -- HSplitView does not reliably honour idealWidth
+            // here. The minimum therefore has to be a width the pane is
+            // actually usable at: below about 380pt, ordinary SQL wraps
+            // mid-expression and becomes hard to read.
+            //
+            // Which panel sits in which slot is `PanelLayout`'s business. The
+            // frames belong to the *position* rather than to its occupant, so
+            // a maximised breakdown takes the middle's proportions instead of
+            // dragging its own along with it.
             VSplitView {
-                QueryPane()
-                    .frame(minHeight: 160, idealHeight: 420)
-                BreakdownPane()
+                PanelHost(slot: .leftTop)
+                    .frame(minHeight: 34, idealHeight: 420)
+                PanelHost(slot: .leftBottom)
                     .frame(minHeight: 34, idealHeight: 260)
             }
             .frame(minWidth: 380, idealWidth: 460, maxWidth: 700)
 
-            PlanCanvasView()
+            PanelHost(slot: .primary)
                 .frame(minWidth: 420)
                 .layoutPriority(1)
 
-            InspectorPane()
+            PanelHost(slot: .right)
                 .frame(minWidth: 330, idealWidth: 380, maxWidth: 560)
         }
     }

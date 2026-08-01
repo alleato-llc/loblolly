@@ -14,10 +14,10 @@ import LoblollyEngine
 struct BreakdownPane: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
+    @Environment(PanelLayout.self) private var layout
 
     @AppStorage("dev.loblolly.breakdownOrder")
     private var orderRaw = PlanBreakdown.Order.planOrder.rawValue
-    @AppStorage("dev.loblolly.breakdownExpanded") private var isExpanded = true
 
     private var order: PlanBreakdown.Order {
         PlanBreakdown.Order(rawValue: orderRaw) ?? .planOrder
@@ -26,7 +26,7 @@ struct BreakdownPane: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if isExpanded {
+            if !layout.isCollapsed(.breakdown) {
                 Divider()
                 content
             }
@@ -37,24 +37,8 @@ struct BreakdownPane: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 6) {
-            Button {
-                withAnimation(.easeOut(duration: 0.16)) { isExpanded.toggle() }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
-                    Text("BREAKDOWN")
-                        .font(.system(size: 9, weight: .bold))
-                }
-                .foregroundStyle(theme.textTertiary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            if isExpanded, model.document != nil {
+        PanelHeader(panel: .breakdown) {
+            if !layout.isCollapsed(.breakdown), model.document != nil {
                 Picker("", selection: Binding(
                     get: { order },
                     set: { orderRaw = $0.rawValue })
@@ -69,8 +53,6 @@ struct BreakdownPane: View {
                 .fixedSize()
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
     }
 
     // MARK: - Rows

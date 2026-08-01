@@ -11,15 +11,16 @@ import LoblollyEngine
 struct ResultsPane: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
+    @Environment(PanelLayout.self) private var layout
 
     enum Tab: String, CaseIterable, Identifiable {
         case results = "Results"
         case plan = "Plan JSON"
+        case terminal = "Terminal"
         var id: String { rawValue }
     }
 
     @AppStorage("dev.loblolly.resultsTab") private var tabRaw = Tab.results.rawValue
-    @AppStorage("dev.loblolly.resultsExpanded") private var isExpanded = false
     /// The outline is the point of the tab; raw text is there for select-all,
     /// search and pasting somewhere else.
     @AppStorage("dev.loblolly.planAsText") private var showsPlanAsText = false
@@ -28,8 +29,12 @@ struct ResultsPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            if isExpanded {
+            PanelHeader(panel: .output, title: "OUTPUT — \(tab.rawValue.uppercased())") {
+                tabs
+                Spacer(minLength: 8)
+                status
+            }
+            if !layout.isCollapsed(.output) {
                 Divider()
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -38,44 +43,16 @@ struct ResultsPane: View {
         .background(theme.panel)
     }
 
-    // MARK: - Header
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Button {
-                withAnimation(.easeOut(duration: 0.16)) { isExpanded.toggle() }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
-                    Text("OUTPUT")
-                        .font(.system(size: 9, weight: .bold))
-                }
-                .foregroundStyle(theme.textTertiary)
-                .contentShape(Rectangle())
+    private var tabs: some View {
+        Picker("", selection: Binding(get: { tab }, set: { tabRaw = $0.rawValue })) {
+            ForEach(Tab.allCases) { option in
+                Text(option.rawValue).tag(option)
             }
-            .buttonStyle(.plain)
-
-            if isExpanded {
-                Picker("", selection: Binding(
-                    get: { tab },
-                    set: { tabRaw = $0.rawValue })
-                ) {
-                    ForEach(Tab.allCases) { option in
-                        Text(option.rawValue).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.mini)
-                .fixedSize()
-            }
-
-            Spacer()
-            status
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.mini)
+        .fixedSize()
     }
 
     @ViewBuilder
@@ -87,6 +64,8 @@ struct ResultsPane: View {
                     .font(.system(size: 9.5, design: .monospaced))
                     .foregroundStyle(theme.textTertiary)
             }
+        case .terminal:
+            EmptyView()
         case .plan:
             if model.planJSON != nil {
                 HStack(spacing: 8) {
@@ -127,6 +106,8 @@ struct ResultsPane: View {
             }
         case .plan:
             planContent
+        case .terminal:
+            ConsolePane()
         }
     }
 

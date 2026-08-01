@@ -6,6 +6,7 @@ import LoblollyEngine
 struct QueryPane: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
+    @Environment(PanelLayout.self) private var layout
 
     /// Set while the user is being asked what to do with the results the
     /// incoming sample would replace. Nil the rest of the time.
@@ -16,6 +17,7 @@ struct QueryPane: View {
 
         VStack(spacing: 0) {
             header
+            if !layout.isCollapsed(.query) {
             Divider()
 
             SQLEditorView(
@@ -29,6 +31,7 @@ struct QueryPane: View {
 
             Divider()
             footer
+            }
         }
         .background(theme.panel)
         .confirmationDialog(
@@ -53,18 +56,11 @@ struct QueryPane: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 6) {
-            Text("QUERY")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(theme.textTertiary)
-
-            Spacer()
-
+        PanelHeader(panel: .query) {
+            Spacer(minLength: 8)
             if !model.samples.isEmpty { sampleMenu }
             openButton
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
     }
 
     private var sampleMenu: some View {

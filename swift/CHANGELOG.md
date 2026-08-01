@@ -22,6 +22,22 @@
 
 ### Added
 
+- **Every panel maximises and collapses.** Maximising is a swap: the panel
+  trades places with whatever is in the middle, so nothing goes off screen and
+  the gesture is its own inverse. Collapsing folds a panel to its title bar.
+  The one panel that cannot collapse is whichever is currently in the middle —
+  otherwise the window's largest area would be a title bar and nothing else.
+  A View menu does the same from the keyboard, with Reset Layout.
+- A **Terminal** tab: a psql-style console over the configured connection, with
+  `\dt`, `\di`, `\d`, `\l`, `\dn`, `\conninfo`, `\x`, `\timing` and
+  `\?`. Each backslash command expands to an ordinary catalogue query rather
+  than a special code path, so it is inspectable and its result is a result set
+  like any other. Up and Down walk the history.
+- The console holds **one long-lived connection**, unlike the analyzer's
+  one-shot runs: `SET`, `BEGIN` and temp tables only mean anything if the next
+  statement lands on the same backend. It is also the one place in the app that
+  does **not** roll back — a console that quietly undid your `INSERT` would be
+  worse than one that runs it — and the pane says so before you type.
 - An **Output** panel across the bottom of the window, with two tabs: the rows
   the statement returned, and the plan JSON exactly as the server sent it. The
   analysis in the other panes is an interpretation of that JSON, and having the

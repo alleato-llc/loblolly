@@ -6,6 +6,7 @@ import LoblollyEngine
 struct InspectorPane: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
+    @Environment(PanelLayout.self) private var layout
 
     enum Tab: String, CaseIterable, Identifiable {
         case summary = "Summary"
@@ -18,12 +19,14 @@ struct InspectorPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            picker
-            Divider()
-
-            if model.document == nil {
+            PanelHeader(panel: .inspector) { picker }
+            if layout.isCollapsed(.inspector) {
+                EmptyView()
+            } else if model.document == nil {
+                Divider()
                 placeholder
             } else {
+                Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         switch tab {
@@ -57,7 +60,7 @@ struct InspectorPane: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .padding(8)
+        .controlSize(.small)
     }
 
     private var placeholder: some View {
