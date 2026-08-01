@@ -6,18 +6,31 @@ import LoblollyEngine
 struct NodeTab: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
-    /// Deliberately not persisted: the explanation is a momentary lookup, not
-    /// a mode to leave switched on.
+    @Environment(InspectorPreferences.self) private var preferences
+    /// Popover visibility only. Deliberately not persisted: opened from the
+    /// "?", the explanation is a momentary lookup, not a mode to leave switched
+    /// on. The inline presentation is the one that remembers, and it remembers
+    /// through `InspectorPreferences` like every other section.
     @State private var isShowingHelp = false
 
     var body: some View {
         if let node = model.selectedNode, let document = model.document {
             VStack(alignment: .leading, spacing: 13) {
                 header(node, document)
+
+                // Open by default: choosing the inline setting is asking to see
+                // the explanation, not to be given a second thing to click. It
+                // still folds away like any other section.
+                if preferences.helpPresentation == .inline {
+                    InspectorSection(title: "What this node does") {
+                        about(node)
+                    }
+                }
+
                 metrics(node, document)
 
                 if !node.conditions.isEmpty {
-                    section("Conditions") {
+                    InspectorSection(title: "Conditions") {
                         ForEach(node.conditions, id: \.label) { condition in
                             labelledCode(condition.label, condition.value)
                         }
@@ -25,13 +38,16 @@ struct NodeTab: View {
                 }
 
                 if let findings = model.findingsByNode[node.id], !findings.isEmpty {
-                    section("Findings on this node") {
+                    InspectorSection(
+                        title: "Findings on this node",
+                        badge: "\(findings.count)"
+                    ) {
                         ForEach(findings) { FindingRow(finding: $0) }
                     }
                 }
 
                 if !node.outputColumns.isEmpty {
-                    section("Output columns") {
+                    InspectorSection(title: "Output columns") {
                         Text(node.outputColumns.joined(separator: ", "))
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(theme.textSecondary)
@@ -71,18 +87,23 @@ struct NodeTab: View {
                 Spacer(minLength: 4)
 
                 // Opt-in explanation. A popover rather than an inline
-                // disclosure so opening it never shifts the metrics below.
-                Button {
-                    isShowingHelp.toggle()
-                } label: {
-                    Image(systemName: "questionmark.circle")
-                        .font(.system(size: 13))
-                        .foregroundStyle(isShowingHelp ? theme.accent : theme.textTertiary)
-                }
-                .buttonStyle(.plain)
-                .help("What is a \(NodeGuide.explain(node).title)?")
-                .popover(isPresented: $isShowingHelp, arrowEdge: .trailing) {
-                    about(node)
+                // disclosure so opening it never shifts the metrics below --
+                // which is the trade the inline setting takes the other way.
+                if preferences.showsHelpIcon {
+                    Button {
+                        isShowingHelp.toggle()
+                    } label: {
+                        Image(systemName: "questionmark.circle")
+                            .font(.system(size: 13))
+                            .foregroundStyle(isShowingHelp ? theme.accent : theme.textTertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("What is a \(NodeGuide.explain(node).title)?")
+                    .popover(isPresented: $isShowingHelp, arrowEdge: .trailing) {
+                        about(node)
+                            .padding(14)
+                            .frame(width: 300)
+                    }
                 }
             }
             if let subject = node.subject {
@@ -103,10 +124,11 @@ struct NodeTab: View {
     /// `MetricGuide` so the card and the stat tiles say the same thing.
     /// Plain-language description of the node type.
     ///
-    /// Shown only when the "?" beside the node title is clicked. Most people
-    /// reading a plan already know what a Hash Join is; the ones who do not
-    /// need it badly, so it is one click away rather than always occupying the
-    /// top of the pane.
+    /// Never shown unasked-for. Most people reading a plan already know what a
+    /// Hash Join is; the ones who do not need it badly. Which is why it is
+    /// either one click away behind the "?" or a section folded shut like any
+    /// other, depending on the setting -- and never a paragraph occupying the
+    /// top of the pane for everyone.
     private func about(_ node: PlanNode) -> some View {
         let explanation = NodeGuide.explain(node)
 
@@ -121,8 +143,7 @@ struct NodeTab: View {
         }
         .font(.system(size: 11.5))
         .fixedSize(horizontal: false, vertical: true)
-        .padding(14)
-        .frame(width: 300)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func beat(_ title: String, _ body: String) -> some View {
@@ -140,7 +161,7 @@ struct NodeTab: View {
         VStack(alignment: .leading, spacing: 11) {
             ForEach(MetricGuide.groupedMetrics(for: node, in: document), id: \.group) {
                 group, items in
-                section(group.rawValue) {
+                InspectorSection(title: group.rawValue) {
                     VStack(spacing: 2) {
                         ForEach(items) { metric in
                             metricRow(metric)
@@ -179,7 +200,14 @@ struct NodeTab: View {
         // are, and in what order, is decided by MetricGuide.
         let extras = MetricGuide.unmodelledFields(of: node)
 
-        return DisclosureGroup("All reported fields (\(extras.count))") {
+        // The count belongs in the badge rather than the title: a title that
+        // changes with the node would be a different section every time, and
+        // the collapse state is keyed by it.
+        return InspectorSection(
+            title: "All reported fields",
+            badge: "\(extras.count)",
+            startsCollapsed: true
+        ) {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(extras, id: \.key) { key, value in
                     HStack(alignment: .top) {
@@ -192,10 +220,7 @@ struct NodeTab: View {
                     .font(.system(size: 10, design: .monospaced))
                 }
             }
-            .padding(.top, 4)
         }
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(theme.textSecondary)
     }
 
     private func labelledCode(_ label: String, _ value: String) -> some View {
@@ -212,17 +237,5 @@ struct NodeTab: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(7)
         .background(theme.panelAlt, in: RoundedRectangle(cornerRadius: 6))
-    }
-
-    private func section<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(theme.textTertiary)
-            content()
-        }
     }
 }

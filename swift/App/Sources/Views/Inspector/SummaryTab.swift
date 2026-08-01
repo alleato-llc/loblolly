@@ -27,19 +27,26 @@ struct SummaryTab: View {
                     }
                 }
 
-                statGrid(summary.stats)
+                // The headline and verdict above are the point of the tab and
+                // stay put. Everything below it is a section that can be folded
+                // away, the same as in the node inspector.
+                InspectorSection(title: "At a glance") {
+                    statGrid(summary.stats)
+                }
 
                 if model.lastRunWasRolledBack {
                     rollbackNotice
                 }
 
-                VStack(alignment: .leading, spacing: 11) {
-                    ForEach(Array(summary.paragraphs.enumerated()), id: \.offset) { _, text in
-                        Text(text)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(theme.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .lineSpacing(2)
+                InspectorSection(title: "What happened") {
+                    VStack(alignment: .leading, spacing: 11) {
+                        ForEach(Array(summary.paragraphs.enumerated()), id: \.offset) { _, text in
+                            Text(text)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .lineSpacing(2)
+                        }
                     }
                 }
 
@@ -99,7 +106,11 @@ struct SummaryTab: View {
     }
 
     private func settingsSection(_ settings: [(key: String, value: String)]) -> some View {
-        DisclosureGroup("Non-default settings (\(settings.count))") {
+        InspectorSection(
+            title: "Non-default settings",
+            badge: "\(settings.count)",
+            startsCollapsed: true
+        ) {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(settings, id: \.key) { key, value in
                     HStack(alignment: .top) {
@@ -112,9 +123,6 @@ struct SummaryTab: View {
                     .font(.system(size: 10.5, design: .monospaced))
                 }
             }
-            .padding(.top, 4)
         }
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(theme.textSecondary)
     }
 }

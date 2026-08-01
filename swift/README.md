@@ -129,6 +129,13 @@ rows grow to fit and the pane scrolls horizontally instead. Every row takes the
 width of the widest one, which is what keeps the `%` and time columns aligned
 and bars of equal share the same length.
 
+**Every section of the inspector collapses.** Click any section title and it
+folds away — and stays folded as you move between nodes, because "I don't care
+about buffer counts" is a standing preference, not a comment on one node. The
+long reference dumps (`All reported fields`, `Non-default settings`) start
+closed; everything else starts open. **Settings ▸ Inspector** has a Reset if a
+pane ends up folded into nothing.
+
 **Every number is labelled and explained.** Metrics are grouped by the phase of
 query processing they come from — what the planner *predicted*, what the
 executor *measured*, and whether the prediction was right — and each row carries
@@ -168,8 +175,10 @@ what it does, why the planner chose it, and what would make it a problem:
 
 It appears in three places, all reading from `Analysis/NodeGuide.swift`:
 
-- the **Node tab**, behind a "?" beside the node title (a popover, so opening
-  it never shifts the metrics below)
+- the **Node tab**, behind a "?" beside the node title — a popover, so opening
+  it never shifts the metrics below. **Settings ▸ Inspector** switches this to
+  an inline section instead, for anyone who would rather have the explanation
+  on the page than a click away; the "?" disappears when it does
 - the **card tooltip** on the canvas
 - **Help ▸ Node Type Glossary** (⇧⌘/), a searchable list of every node type,
   usable with no plan loaded — search covers the descriptions too, so

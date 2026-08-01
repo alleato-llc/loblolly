@@ -5,12 +5,14 @@ import LoblollyEngine
 struct LoblollyApp: App {
     @State private var model = AppModel()
     @State private var themeManager = ThemeManager()
+    @State private var inspector = InspectorPreferences()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environment(model)
                 .environment(themeManager)
+                .environment(inspector)
                 .environment(\.theme, themeManager.current)
                 // Must stay at or above the sum of the three panes' minimum
                 // widths (380 + 420 + 330) or the split view fights the window.
@@ -61,6 +63,7 @@ struct LoblollyApp: App {
             SettingsView()
                 .environment(model)
                 .environment(themeManager)
+                .environment(inspector)
                 .environment(\.theme, themeManager.current)
         }
     }

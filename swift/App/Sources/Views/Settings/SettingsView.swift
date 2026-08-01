@@ -13,6 +13,9 @@ struct SettingsView: View {
 
             ThemeSettingsView()
                 .tabItem { Label("Theme", systemImage: "paintpalette") }
+
+            InspectorSettingsView()
+                .tabItem { Label("Inspector", systemImage: "sidebar.right") }
         }
         .frame(width: 560, height: 620)
     }

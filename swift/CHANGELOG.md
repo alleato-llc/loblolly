@@ -22,6 +22,17 @@
 
 ### Added
 
+- Every section of the inspector collapses, in all three tabs, and the state
+  persists across node selection — collapsing "Data access" is a statement
+  about what someone cares about, not about the node they happened to have
+  selected. `All reported fields` and `Non-default settings` keep starting
+  closed; the summary's stat grid and prose gained headers so they collapse
+  like the rest. Only explicit choices are stored, so a section added in a
+  later version arrives at its own default rather than inheriting a stale one.
+- **Settings ▸ Inspector**: node explanations can be shown as an inline
+  collapsible section instead of a popover behind the "?". Choosing inline
+  removes the "?" entirely, since nothing needs opening. Also a Reset for the
+  collapsed sections, for a pane folded into nothing.
 - Loading a sample clears the plan on screen, after offering to save it. The
   results describe the previous statement, and a plan sitting next to a query
   it did not come from invites every figure in the inspector being read against
