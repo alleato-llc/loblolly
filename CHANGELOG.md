@@ -8,6 +8,15 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Added
 
+- `site/` — the landing page, modelled on the sibling `soroban` project's:
+  the same layout, theme-before-paint handling and feature-card pattern, with
+  the palette taken verbatim from `themes/loblolly-*.json` so the site is the
+  app's design rather than something resembling it. Static HTML rather than
+  Astro: soroban's site generates a spec page, two test reports and a benchmark
+  page, and this one is a single page.
+- Screenshot frames are placeholders naming the file they want. A missing shot
+  reads as missing rather than as a drawing of an app that does not look like
+  that; `site/README.md` says what to capture and where to put it.
 - `docs/` — the cross-implementation reference. `ARCHITECTURE.md` records the
   engine/host boundary, the `EXPLAIN` semantics a port has to get right
   (exclusive time, shares of total work, the two meanings of `Actual Loops`,

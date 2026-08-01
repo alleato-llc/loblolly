@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 20">
+  <!-- The plan tree and the pine are the same drawing. -->
+  <path d="M8 0 4 6h2.2L3 12h2.6L2 17h12l-3.6-5H13L9.8 6H12z" fill="#1F6FB2"/>
+  <rect x="7.1" y="16" width="1.8" height="4" fill="#5A626F"/>
+</svg>

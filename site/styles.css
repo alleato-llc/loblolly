@@ -1,0 +1,479 @@
+/* Palette lifted verbatim from the app's own themes
+   (themes/loblolly-light.json / loblolly-dark.json) so the site IS the app's
+   design. `data-theme` is set before first paint by the inline script in
+   index.html; with no stored choice it follows the system. */
+
+:root,
+:root[data-theme="light"] {
+  --bg: #edeff4;      /* bg */
+  --surface: #ffffff; /* surface */
+  --text: #14181f;    /* ink */
+  --muted: #5a626f;   /* muted */
+  --faint: #8d94a0;   /* muted, lightened toward the panel */
+  --accent: #2f6feb;  /* accent */
+  --ok: #1f6fb2;      /* success */
+  --warn: #9a7400;    /* warn */
+  --error: #d1224b;   /* danger */
+  --border: #d8dce4;  /* hairline */
+  --shadow: rgba(20, 24, 31, 0.07);
+}
+
+:root[data-theme="dark"] {
+  --bg: #0e1116;
+  --surface: #161a21;
+  --text: #e8ecf3;
+  --muted: #98a1b0;
+  --faint: #6b7382;
+  --accent: #64a0ff;
+  --ok: #5ab9f5;
+  --warn: #f5c544;
+  --error: #ff4e6a;
+  --border: #2a303b;
+  --shadow: rgba(0, 0, 0, 0.4);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background 0.2s ease, color 0.2s ease;
+  overflow-x: clip;
+}
+
+code,
+pre,
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+code {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.05em 0.32em;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+.wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+/* ---------- header ---------- */
+
+header.site {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+
+header.site .wrap {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  height: 3.25rem;
+}
+
+.wordmark {
+  font-weight: 650;
+  color: var(--text);
+  letter-spacing: 0.01em;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.wordmark:hover {
+  text-decoration: none;
+}
+
+.wordmark svg {
+  width: 15px;
+  height: 18px;
+  color: var(--ok);
+}
+
+header.site nav {
+  display: flex;
+  gap: 1.1rem;
+  margin-left: auto;
+  font-size: 0.92rem;
+}
+
+header.site nav a {
+  color: var(--muted);
+}
+
+.theme-toggle {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 8px;
+  width: 2rem;
+  height: 2rem;
+  font-size: 0.95rem;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.theme-toggle:hover {
+  color: var(--text);
+}
+
+/* ---------- hero ---------- */
+
+.hero {
+  padding: 4.5rem 0 3rem;
+  text-align: center;
+}
+
+.hero h1 {
+  font-size: clamp(2.4rem, 6vw, 3.4rem);
+  margin: 0 0 0.4rem;
+  letter-spacing: -0.02em;
+}
+
+.hero p.tag {
+  font-size: clamp(1.05rem, 2.4vw, 1.3rem);
+  color: var(--text);
+  margin: 0 0 1rem;
+  font-weight: 550;
+}
+
+.hero p.sub {
+  color: var(--muted);
+  max-width: 46rem;
+  margin: 0 auto 1.6rem;
+}
+
+.cta {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 0.9rem;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.6rem 1.25rem;
+  border-radius: 10px;
+  font-weight: 550;
+  font-size: 0.95rem;
+  border: 1px solid var(--border);
+}
+
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+.button.primary:hover {
+  text-decoration: none;
+  filter: brightness(1.08);
+}
+
+.button.quiet {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.button.quiet:hover {
+  text-decoration: none;
+  border-color: var(--accent);
+}
+
+.hero .fine {
+  color: var(--faint);
+  font-size: 0.86rem;
+  margin: 0.35rem auto;
+  max-width: 46rem;
+}
+
+/* ---------- screenshots ---------- */
+
+/* Wider than the text column, because a plan graph is wide. */
+.shots {
+  width: min(1180px, 96vw);
+  margin: 2.5rem calc(50% - min(590px, 48vw)) 0;
+}
+
+.shot-frame {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px var(--shadow);
+  overflow: hidden;
+}
+
+.shot-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Shown until the real screenshots are dropped in. Deliberately not a drawing
+   of the app: a picture of an app that does not look like that is worse than
+   an honest gap. */
+.shot-pending {
+  aspect-ratio: 16 / 10;
+  display: grid;
+  place-content: center;
+  gap: 0.4rem;
+  text-align: center;
+  color: var(--faint);
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 10px,
+      color-mix(in srgb, var(--border) 45%, transparent) 10px 11px
+    );
+}
+
+.shot-pending .what {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.shot-pending .where {
+  font-size: 0.85rem;
+}
+
+.shot-caption {
+  color: var(--faint);
+  font-size: 0.85rem;
+  margin: 0.7rem 0 0;
+  text-align: center;
+}
+
+.shot-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 0;
+  margin-bottom: 0.9rem;
+}
+
+.shot-tab {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.84rem;
+  padding: 0.3rem 0.8rem;
+  cursor: pointer;
+}
+
+.shot-tab:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.shot-tab:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.shot-tab + .shot-tab {
+  border-left: 0;
+}
+
+.shot-tab.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+.shot-frame[hidden] {
+  display: none;
+}
+
+/* ---------- sections ---------- */
+
+section {
+  padding: 2.5rem 0;
+}
+
+section h2 {
+  font-size: 1.45rem;
+  margin: 0 0 0.5rem;
+  letter-spacing: -0.01em;
+}
+
+.section-lede {
+  color: var(--muted);
+  margin: 0 0 1.4rem;
+  max-width: 46rem;
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.35rem 1.5rem;
+}
+
+.card > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.card > summary::-webkit-details-marker {
+  display: none;
+}
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.card h3 {
+  font-size: 1.02rem;
+  margin: 0 0 0.35rem;
+}
+
+.card .scope {
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--faint);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  white-space: nowrap;
+}
+
+.card p {
+  margin: 0 0 0.7rem;
+  color: var(--muted);
+}
+
+.card-lede {
+  margin: 0 !important;
+}
+
+.card-detail {
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.card-detail p:last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- rules table ---------- */
+
+.rules {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.rule {
+  display: grid;
+  grid-template-columns: 12.5rem 1fr;
+  gap: 1rem;
+  padding: 0.55rem 1rem;
+  font-size: 0.92rem;
+}
+
+.rule + .rule {
+  border-top: 1px solid var(--border);
+}
+
+.rule .name {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rule .when {
+  color: var(--muted);
+}
+
+/* ---------- code block ---------- */
+
+pre.block {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.9rem 1.1rem;
+  overflow-x: auto;
+  margin: 0 0 1rem;
+}
+
+pre.block code {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+/* ---------- two-column support ---------- */
+
+.cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 2rem;
+}
+
+/* ---------- footer ---------- */
+
+footer.site {
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+  padding: 1.5rem 0 3rem;
+  color: var(--faint);
+  font-size: 0.88rem;
+}
+
+footer.site .wrap {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  * {
+    transition: none !important;
+  }
+}

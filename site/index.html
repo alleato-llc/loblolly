@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Loblolly — read a Postgres EXPLAIN plan without squinting</title>
+    <meta
+      name="description"
+      content="A macOS app for Postgres EXPLAIN and EXPLAIN ANALYZE: a plan graph where cost and severity are visible, an explanation in prose, and a two-way link between the plan and the SQL that produced it. Free and open source."
+    />
+    <meta property="og:title" content="Loblolly — a Postgres EXPLAIN analyzer" />
+    <meta
+      property="og:description"
+      content="A plan graph where cost and severity are visible, an explanation in prose, and a two-way link between the plan and the SQL that produced it."
+    />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      // Resolve the theme BEFORE first paint: stored choice wins, otherwise
+      // follow the system — and keep following it live until the user picks.
+      (() => {
+        const saved = localStorage.getItem("loblolly-theme");
+        const media = matchMedia("(prefers-color-scheme: dark)");
+        const apply = (mode) => (document.documentElement.dataset.theme = mode);
+        apply(saved ?? (media.matches ? "dark" : "light"));
+        media.addEventListener("change", (e) => {
+          if (!localStorage.getItem("loblolly-theme")) {
+            apply(e.matches ? "dark" : "light");
+          }
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    <header class="site">
+      <div class="wrap">
+        <a class="wordmark" href="#top">
+          <!-- The pine and the plan tree are the same drawing. -->
+          <svg viewBox="0 0 16 20" aria-hidden="true" fill="currentColor">
+            <path d="M8 0 4 6h2.2L3 12h2.6L2 17h12l-3.6-5H13L9.8 6H12z" />
+            <rect x="7.1" y="16" width="1.8" height="4" />
+          </svg>
+          Loblolly
+        </a>
+        <nav>
+          <a href="#features">Features</a>
+          <a href="#rules">Diagnostics</a>
+          <a href="#database">Test database</a>
+          <a href="#source">Source</a>
+        </nav>
+        <button class="theme-toggle" id="theme-toggle" title="Switch theme">◐</button>
+      </div>
+    </header>
+
+    <main id="top">
+      <div class="wrap">
+        <section class="hero">
+          <h1>Loblolly</h1>
+          <p class="tag">Read a Postgres <code>EXPLAIN</code> plan without squinting.</p>
+          <p class="sub">
+            A native macOS app for <code>EXPLAIN</code> and
+            <code>EXPLAIN ANALYZE</code>: a plan graph where cost and severity
+            are things you can see, an explanation of what the planner did in
+            prose, and a two-way link between every node and the SQL that
+            produced it. Point it at a database, press ⌘↩, and the plan is
+            already annotated by the time you have finished reading the query.
+          </p>
+          <div class="cta">
+            <a class="button primary" href="#build">Build it</a>
+            <a class="button quiet" href="#source">View source</a>
+          </div>
+          <p class="fine">
+            Free &amp; open source · macOS 14+ · no telemetry · reads a plan
+            from a live connection, the clipboard, or a file
+          </p>
+          <p class="fine">
+            <code>EXPLAIN ANALYZE</code> genuinely runs your statement, so every
+            run is wrapped in a transaction that is always rolled back — which
+            is what makes it safe to analyze an <code>UPDATE</code>.
+          </p>
+
+          <!-- Real screenshots go here. See site/README.md for the filenames
+               and how to capture them; until they exist each frame shows an
+               honest placeholder rather than a drawing of an app that does not
+               look like that. -->
+          <div class="shots" id="shots">
+            <div class="shot-tabs" role="tablist" aria-label="Screenshots">
+              <button class="shot-tab is-active" data-shot="plan" role="tab">Plan graph</button>
+              <button class="shot-tab" data-shot="inspector" role="tab">Inspector</button>
+              <button class="shot-tab" data-shot="output" role="tab">Output</button>
+              <button class="shot-tab" data-shot="themes" role="tab">Themes</button>
+            </div>
+
+            <figure class="shot-frame" data-shot="plan">
+              <div class="shot-pending">
+                <span class="what">Plan graph</span>
+                <span class="where">screenshots/plan.png</span>
+              </div>
+              <figcaption class="shot-caption">
+                The whole window: query on the left, plan in the middle,
+                analysis on the right.
+              </figcaption>
+            </figure>
+
+            <figure class="shot-frame" data-shot="inspector" hidden>
+              <div class="shot-pending">
+                <span class="what">Inspector</span>
+                <span class="where">screenshots/inspector.png</span>
+              </div>
+              <figcaption class="shot-caption">
+                One node's metrics, grouped by what the planner predicted, what
+                actually happened, and whether it was right.
+              </figcaption>
+            </figure>
+
+            <figure class="shot-frame" data-shot="output" hidden>
+              <div class="shot-pending">
+                <span class="what">Output panel</span>
+                <span class="where">screenshots/output.png</span>
+              </div>
+              <figcaption class="shot-caption">
+                Returned rows, the raw plan JSON as a foldable outline, and a
+                psql-style console.
+              </figcaption>
+            </figure>
+
+            <figure class="shot-frame" data-shot="themes" hidden>
+              <div class="shot-pending">
+                <span class="what">Themes</span>
+                <span class="where">screenshots/themes.png</span>
+              </div>
+              <figcaption class="shot-caption">
+                Ten palettes, light and dark chosen separately, with a live
+                preview.
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section id="features">
+          <h2>Built around one idea: a plan is evidence, so show the evidence</h2>
+          <p class="section-lede">
+            Everything here is an interpretation of one JSON document, and the
+            document is always a click away. Tap a card to expand it.
+          </p>
+
+          <div class="features">
+            <details class="card" open>
+              <summary>
+                <div class="card-head">
+                  <h3>Cost you can see</h3>
+                  <span class="scope">canvas</span>
+                </div>
+                <p class="card-lede">
+                  Root at the top, scans at the bottom, data flowing upward
+                  along edges as thick as the rows that travelled them.
+                </p>
+              </summary>
+              <div class="card-detail">
+                <p>
+                  Each node carries a heat stripe for its share of the plan's
+                  work, and a badge when a rule fired on it. Selecting a node
+                  throws everything off its data path out of focus, which turns
+                  a dense tree into one readable path — the ancestors that
+                  consume it and the subtree that feeds it.
+                </p>
+                <p>
+                  Share is measured against total work, not wall time. Below a
+                  <code>Gather</code>, Postgres reports per-worker averages, so
+                  dividing by execution time makes a parallel plan's percentages
+                  add up to well over 100%. They add up to 100% here.
+                </p>
+              </div>
+            </details>
+
+            <details class="card" open>
+              <summary>
+                <div class="card-head">
+                  <h3>The plan and the SQL, linked both ways</h3>
+                  <span class="scope">query · canvas</span>
+                </div>
+                <p class="card-lede">
+                  Hover a node to light up the part of the statement it is
+                  responsible for; click a table name to select its node.
+                </p>
+              </summary>
+              <div class="card-detail">
+                <p>
+                  A node claims its relation, and also the columns and literals
+                  it actually works on, pulled out of the expression strings
+                  <code>EXPLAIN</code> reports — <code>Hash Cond</code>,
+                  <code>Filter</code>, <code>Sort Key</code>,
+                  <code>Output</code>. Those are Postgres's rendering rather
+                  than your text, so matching works at the level of atoms:
+                  qualified column references and literals.
+                </p>
+                <p>
+                  Links are character offsets into one exact string, so they
+                  expire the moment you edit the query. The index knows which
+                  string it was built from and returns nothing for any other —
+                  a stale highlight is worse than no highlight.
+                </p>
+              </div>
+            </details>
+
+            <details class="card" open>
+              <summary>
+                <div class="card-head">
+                  <h3>Eighteen rules, and the quiet to make them count</h3>
+                  <span class="scope">analysis</span>
+                </div>
+                <p class="card-lede">
+                  Disk sorts, hash spills, lossy bitmaps, nested-loop blowups,
+                  row misestimates — ranked, explained, and told what to do.
+                </p>
+              </summary>
+              <div class="card-detail">
+                <p>
+                  Every finding says what was measured and what to change, not
+                  just that something is wrong. A healthy plan produces an empty
+                  list rather than a wall of technically-true trivia: the rules
+                  stay quiet on small numbers by design.
+                </p>
+                <p>
+                  The hard part is the false positives. Nodes under a
+                  <code>LIMIT</code> legitimately produce fewer rows than
+                  predicted, so that gap is not a planner error — but a
+                  <code>Sort</code> or a <code>Hash</code> consumes its whole
+                  input regardless, so everything below one is fair to judge.
+                  Getting that wrong buries the real misestimates.
+                  <a href="#rules">The full catalogue is below.</a>
+                </p>
+              </div>
+            </details>
+
+            <details class="card" open>
+              <summary>
+                <div class="card-head">
+                  <h3>Every number labelled and explained</h3>
+                  <span class="scope">inspector</span>
+                </div>
+                <p class="card-lede">
+                  Metrics grouped by phase — predicted, measured, and whether
+                  the prediction was right — each with a tooltip that leads
+                  with the raw <code>EXPLAIN</code> key.
+                </p>
+              </summary>
+              <div class="card-detail">
+                <p>
+                  The explanations depend on the <em>node</em>, not just the
+                  metric, because <code>EXPLAIN</code> reuses one vocabulary for
+                  genuinely different things.
+                  <code>Actual Loops: 3</code> under a <code>Gather</code> means
+                  three processes ran the node once each and the row counts are
+                  per-process averages; the same <code>3</code> under a
+                  <code>Recursive Union</code> means it genuinely ran three
+                  times. The tooltip says which, and corrects the wrong reading.
+                </p>
+                <p>
+                  Self time on a <code>Sort</code> is real comparison work; on a
+                  <code>Limit</code> it is plumbing that can only ever be near
+                  zero. Metrics that are structurally meaningless for a node
+                  render dimmed with the reason instead of looking as important
+                  as everything else.
+                </p>
+              </div>
+            </details>
+
+            <details class="card" open>
+              <summary>
+                <div class="card-head">
+                  <h3>Where the time went, as bars</h3>
+                  <span class="scope">breakdown</span>
+                </div>
+                <p class="card-lede">
+                  One row per node, indented like the tree or sorted worst
+                  first, each row a proportional heat bar.
+                </p>
+              </summary>
+              <div class="card-detail">
+                <p>
+                  The canvas shows the same quantity, but comparing two nodes
+                  there means hunting across a zoomable graph. Here the shape of
+                  a plan's cost is readable at a glance, and it doubles as a map
+                  of a plan too large to fit on screen. Clicking a bar selects
+                  that node; hovering lifts its card.
+                </p>
+                <p>
+                  Nodes under 1% are dimmed rather than hidden — in a recursive
+                  plan that is half of them, and removing rows would break the
+                  tree the indentation exists to show.
+                </p>
+              </div>
+            </details>
+
+            <details class="card" open>
+              <summary>
+                <div class="card-head">
+                  <h3>The source document, one click away</h3>
+                  <span class="scope">output</span>
+                </div>
+                <p class="card-lede">
+                  The plan JSON as a foldable outline, the rows the statement
+                  returned, and a psql-style console — across the bottom.
+                </p>
+              </summary>
+              <div class="card-detail">
+                <p>
+                  Everything the app says is an interpretation of one document,
+                  so the document is on screen next to it. Fold a subtree away
+                  and the next one is in view; copy any branch as JSON.
+                </p>
+                <p>
+                  Result rows are opt-in, because <code>EXPLAIN ANALYZE</code>
+                  runs the statement and throws its output away — showing rows
+                  means running it a second time. The plan is measured first, so
+                  the extra run cannot warm the cache and flatter the timings.
+                </p>
+              </div>
+            </details>
+
+            <details class="card" open>
+              <summary>
+                <div class="card-head">
+                  <h3>A console that asks before it commits</h3>
+                  <span class="scope">terminal</span>
+                </div>
+                <p class="card-lede">
+                  <code>\dt</code>, <code>\d</code>, <code>\l</code>,
+                  <code>\x</code>, <code>\timing</code>, history on the arrow
+                  keys — and a transaction you end yourself.
+                </p>
+              </summary>
+              <div class="card-detail">
+                <p>
+                  By default a write opens a transaction and waits: the prompt
+                  becomes <code>db=*#</code>, the bar counts what is
+                  uncommitted, and nothing is permanent until you press Commit.
+                  Auto-commit is one switch away and says so while it is on.
+                </p>
+                <p>
+                  Reads never open a transaction in either mode — holding one
+                  for a <code>SELECT</code> would pin a snapshot and sit idle in
+                  transaction for as long as you read, and a read has nothing to
+                  undo. Each backslash command expands to an ordinary catalogue
+                  query, so its result is a result set like any other.
+                </p>
+              </div>
+            </details>
+
+            <details class="card" open>
+              <summary>
+                <div class="card-head">
+                  <h3>Ten themes, and a rule about contrast</h3>
+                  <span class="scope">app</span>
+                </div>
+                <p class="card-lede">
+                  Light, dark, or system — with the palette for each appearance
+                  chosen separately, and a live preview.
+                </p>
+              </summary>
+              <div class="card-detail">
+                <p>
+                  Dracula, Nord, Gruvbox, both Solarized variants, GitHub Light,
+                  Neon Nights, Phosphor, and a pair of Loblolly's own. Nine
+                  semantic roles per theme; everything else — severity ramp,
+                  heat ramp, the greys, the syntax colours — is derived.
+                </p>
+                <p>
+                  Derived by <em>contrast target</em>, not by blend fraction. A
+                  fraction lands on a different ratio in every palette, which is
+                  how Solarized Light's tertiary text ended up at 1.56:1 —
+                  invisible. Every grey now meets a WCAG target against the
+                  surface it sits on, including when it sits on a coloured bar,
+                  and a test checks all ten.
+                </p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section id="rules">
+          <h2>The diagnostics catalogue</h2>
+          <p class="section-lede">
+            Eighteen rules, ranked <code>info</code> through
+            <code>critical</code>. Thresholds are one implementation's
+            judgement, recorded in
+            <code>docs/ARCHITECTURE.md</code> so a port can match them.
+          </p>
+          <div class="rules">
+            <div class="rule"><span class="name">hotspot</span><span class="when">a node is ≥25% of the plan's work, ≥1 ms, and the plan has more than one node</span></div>
+            <div class="rule"><span class="name">rowMisestimate</span><span class="when">the estimate is off ≥10× on ≥100 rows, and the <code>LIMIT</code> rules do not excuse it</span></div>
+            <div class="rule"><span class="name">sequentialScan</span><span class="when">a seq scan reads ≥10k rows and discards ≥90% of them</span></div>
+            <div class="rule"><span class="name">diskSort</span><span class="when">the sort spilled: <code>Sort Method</code> contains "external"</span></div>
+            <div class="rule"><span class="name">hashSpill</span><span class="when"><code>Hash Batches</code> &gt; 1 — the hash table did not fit in <code>work_mem</code></span></div>
+            <div class="rule"><span class="name">tempFiles</span><span class="when">temp blocks written with no sort or hash spill to explain them</span></div>
+            <div class="rule"><span class="name">heapFetches</span><span class="when">an index-only scan hits the heap for ≥10% of its rows</span></div>
+            <div class="rule"><span class="name">lossyBitmap</span><span class="when">the bitmap went lossy: <code>Rows Removed by Index Recheck</code> &gt; 0</span></div>
+            <div class="rule"><span class="name">nestedLoopBlowup</span><span class="when">the inner side re-runs ≥10k times and costs real time</span></div>
+            <div class="rule"><span class="name">filterDiscard</span><span class="when">a non-scan node discards ≥90% of ≥10k rows</span></div>
+            <div class="rule"><span class="name">joinFilterDiscard</span><span class="when"><code>Rows Removed by Join Filter</code> ≥ 10k</span></div>
+            <div class="rule"><span class="name">parallelShortfall</span><span class="when">fewer workers launched than the planner asked for</span></div>
+            <div class="rule"><span class="name">ioBound</span><span class="when">≥1000 blocks read and ≥30% of the node's time spent waiting on them</span></div>
+            <div class="rule"><span class="name">memoizeIneffective</span><span class="when">a <code>Memoize</code> hit ratio below 50% over ≥1000 lookups</span></div>
+            <div class="rule"><span class="name">planningDominates</span><span class="when">planning took longer than execution, and more than 5 ms</span></div>
+            <div class="rule"><span class="name">triggerOverhead</span><span class="when">triggers are ≥10% of the runtime</span></div>
+            <div class="rule"><span class="name">jitOverhead</span><span class="when">JIT compilation is ≥20% of the runtime</span></div>
+            <div class="rule"><span class="name">noAnalyze</span><span class="when">the plan has no measurements at all — estimates only</span></div>
+          </div>
+        </section>
+
+        <section id="database">
+          <h2>A test database whose flaws are the point</h2>
+          <p class="section-lede">
+            An analyzer is only as good as the pathologies you can reproduce, so
+            the repo ships a deliberately imperfect e-commerce schema — about
+            3.5M rows, one <code>docker compose up</code> away.
+          </p>
+          <pre class="block"><code>cd docker &amp;&amp; docker compose up -d   # seeds in about a minute</code></pre>
+          <p>
+            The flaws are load-bearing and should not be "fixed": a missing
+            index on <code>order_items.product_id</code>, a statistics target of
+            1 on <code>orders.status</code>, a <code>reviews</code> table that
+            is never <code>ANALYZE</code>d, and <code>work_mem</code> at 4 MB so
+            realistic sorts spill to disk. Each one produces a specific
+            pathology the analysis is meant to catch, and the shipped plan
+            fixtures are captured from it rather than hand-written.
+          </p>
+        </section>
+
+        <section id="build">
+          <h2>Build it</h2>
+          <p class="section-lede">
+            No release binaries yet — there is no signing identity, and shipping
+            an unsigned build would mean walking people through Gatekeeper. It
+            builds from source in about a minute.
+          </p>
+          <pre class="block"><code>git clone https://github.com/alleato-llc/loblolly
+cd loblolly/swift
+xcodegen generate          # brew install xcodegen
+open Loblolly.xcodeproj    # ⌘R</code></pre>
+          <p>
+            The analysis engine is a plain SwiftPM package with no dependencies
+            at all, so it runs without Xcode:
+          </p>
+          <pre class="block"><code>cd swift/Engine &amp;&amp; swift test   # 196 tests, no window server, ~0.2s</code></pre>
+        </section>
+
+        <section class="support" id="source">
+          <div class="cols">
+            <div>
+              <h2>Open source</h2>
+              <p>
+                Loblolly is developed in the open, and structured so a second
+                implementation is possible: the plan model, the rules, the
+                layout and the SQL lexer live in a Foundation-only engine, with
+                the app on top of it. <code>docs/</code> records what any port
+                would have to match — the <code>EXPLAIN</code> semantics that
+                are easy to get subtly wrong, the diagnostics catalogue, and the
+                palette format.
+              </p>
+              <p>
+                <a class="button quiet" href="https://github.com/alleato-llc/loblolly">Source &amp; issues</a>
+              </p>
+            </div>
+            <div>
+              <h2>The name</h2>
+              <p>
+                <em>Loblolly</em> began as nautical slang for a thick gruel and
+                drifted into meaning a mudhole — a boggy low spot. The pine took
+                the name because it colonises exactly that ground: wet bottomland
+                nobody else wants. Which is a fair description of an
+                <code>EXPLAIN</code> plan before you have tooling for it.
+              </p>
+              <p>
+                The shape fits too. A query plan executes at the leaves and
+                flows up to a single root; a loblolly has one unambiguous trunk
+                with the crown on top. The plan tree and the pine are the same
+                drawing.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site">
+      <div class="wrap">
+        <span>Loblolly — named for the pine that grows in the mud</span>
+        <span>Free, open source, and quiet when your plan is fine.</span>
+      </div>
+    </footer>
+
+    <script>
+      // Theme toggle. The inline script in <head> has already resolved the
+      // theme before first paint; this overrides it and remembers the choice.
+      (() => {
+        const button = document.getElementById("theme-toggle");
+        const label = () => {
+          const dark = document.documentElement.dataset.theme === "dark";
+          button.textContent = dark ? "◑" : "◐";
+          button.setAttribute(
+            "aria-label",
+            `Switch to ${dark ? "light" : "dark"} theme`,
+          );
+        };
+        button.addEventListener("click", () => {
+          const next =
+            document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+          document.documentElement.dataset.theme = next;
+          localStorage.setItem("loblolly-theme", next);
+          label();
+        });
+        label();
+      })();
+
+      // Screenshot tabs. One frame at a time; the tab list is the navigation.
+      (() => {
+        const root = document.getElementById("shots");
+        if (!root) return;
+        const frames = [...root.querySelectorAll(".shot-frame")];
+        const tabs = [...root.querySelectorAll(".shot-tab")];
+        tabs.forEach((tab) => {
+          tab.addEventListener("click", () => {
+            const chosen = tab.dataset.shot;
+            tabs.forEach((t) => t.classList.toggle("is-active", t === tab));
+            frames.forEach((f) => (f.hidden = f.dataset.shot !== chosen));
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>
