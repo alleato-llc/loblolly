@@ -142,10 +142,10 @@ would break the tree the indentation exists to show.
 Clicking a bar selects that node on the canvas; hovering one lifts its card. The
 divider between the two is draggable and the pane collapses to its header.
 
-Subjects are never truncated — a middle-elided `shop…items` is unreadable — so
-rows grow to fit and the pane scrolls horizontally instead. Every row takes the
-width of the widest one, which is what keeps the `%` and time columns aligned
-and bars of equal share the same length.
+The `%` and time columns are always in view. When a row is short of room its name
+gives way instead: first the schema (`shop.order_items` becomes `order_items`),
+then the end of the name. Hovering shows it in full, and indentation tightens on
+very deep plans.
 
 **The output panel** across the bottom has three tabs. **Plan JSON** is exactly
 what the server sent; everything the app says is an interpretation of that
@@ -338,7 +338,7 @@ inspector being read against the wrong text.
 ## Development
 
 ```bash
-cd Engine && swift test          # the analysis suite: 236 tests, ~0.2s
+cd Engine && swift test          # the analysis suite: 237 tests, ~0.2s
 cd .. && xcodebuild -project Loblolly.xcodeproj -scheme Loblolly build
 ./scripts/check_layering.py
 ./scripts/check_file_shape.py

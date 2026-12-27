@@ -18,6 +18,11 @@ public struct BreakdownRow: Identifiable, Sendable, Hashable {
 
     public var id: Int { nodeID }
 
+    /// The subject without its schema, for when there is no room for both.
+    public var shortSubject: String? {
+        subject.map { String($0[($0.lastIndex(of: ".").map($0.index(after:)) ?? $0.startIndex)...]) }
+    }
+
     /// Rows this small are visual noise -- in the recursive fixture half the
     /// plan falls below this -- so the view dims them rather than removing
     /// them, which would break the tree.

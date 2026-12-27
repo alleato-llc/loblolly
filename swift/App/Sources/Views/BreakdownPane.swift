@@ -63,22 +63,20 @@ struct BreakdownPane: View {
             let rows = PlanBreakdown.rows(for: document, order: order)
             let maxShare = PlanBreakdown.maxShare(rows)
 
-            GeometryReader { viewport in
-              ScrollViewReader { proxy in
-                ScrollView([.horizontal, .vertical]) {
-                    // A plain VStack, not Lazy: the stack has to measure every
-                    // row to adopt the width of the widest one. Without that,
-                    // rows would size independently, the right-hand columns
-                    // would not line up, and bars of equal share would render
-                    // at different lengths. Plans are small enough that
-                    // measuring them all is free.
+            let indent = BreakdownRowView.indentStep(maxDepth: rows.map(\.depth).max() ?? 0)
+
+            ScrollViewReader { proxy in
+                // Vertical only. Rows used to be as wide as their longest label
+                // and the pane scrolled sideways, which put the figures -- what
+                // the pane is for -- out of sight on any deep plan.
+                ScrollView(.vertical) {
                     VStack(spacing: 1) {
                         ForEach(rows) { row in
                             BreakdownRowView(
                                 row: row,
                                 fraction: PlanBreakdown.barFraction(
                                     row, maxShare: maxShare),
-                                indented: order == .planOrder,
+                                indent: order == .planOrder ? indent : 0,
                                 hasActuals: document.hasActuals,
                                 severity: model.severity(for: row.nodeID),
                                 isSelected: model.selectedNodeID == row.nodeID,
@@ -102,10 +100,6 @@ struct BreakdownPane: View {
                                 }
                         }
                     }
-                    // Fill the pane when the content is narrower than it, so
-                    // bars still span the full width instead of hugging the
-                    // longest label.
-                    .frame(minWidth: viewport.size.width, alignment: .leading)
                     .padding(.vertical, 4)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -116,7 +110,6 @@ struct BreakdownPane: View {
                         proxy.scrollTo(id, anchor: .center)
                     }
                 }
-              }
             }
 
             footer(document: document)
@@ -156,11 +149,18 @@ private struct BreakdownRowView: View {
     /// Bar width as a fraction of the track, already normalised to the
     /// heaviest node in the plan.
     let fraction: Double
-    let indented: Bool
+    /// Points of indentation per level of depth.
+    let indent: CGFloat
     let hasActuals: Bool
     let severity: Severity?
     let isSelected: Bool
     let isHovered: Bool
+
+    /// Nine points a level, squeezed once a plan is deep enough that the
+    /// indentation would leave no room for the names it is indenting.
+    static func indentStep(maxDepth: Int) -> CGFloat {
+        min(9, 90 / CGFloat(max(1, maxDepth)))
+    }
 
     private var tint: Color { theme.heat(row.share) }
 
@@ -177,9 +177,7 @@ private struct BreakdownRowView: View {
         label
             .frame(height: 22)
             // The bar lives in a background so its GeometryReader measures the
-            // row without dictating its width -- a GeometryReader in the layout
-            // path would swallow all available space and stop the row sizing to
-            // its own content, which is what horizontal scrolling depends on.
+            // row without dictating its size.
             .background {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
@@ -206,37 +204,24 @@ private struct BreakdownRowView: View {
 
     private var label: some View {
         HStack(spacing: 5) {
-            if indented {
-                Spacer().frame(width: CGFloat(row.depth) * 9)
-            }
+            Spacer().frame(width: CGFloat(row.depth) * indent)
 
             Image(systemName: Theme.symbol(for: row.kind))
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 12)
 
-            Text(row.title)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(theme.textPrimary)
-                .fixedSize()
-
-            if let subject = row.subject {
-                // Deliberately not truncated. A middle-elided
-                // "shop…items" is unreadable, and at depth 4 the indent leaves
-                // little room, so the row is allowed to grow and the pane
-                // scrolls horizontally instead.
-                // Secondary rather than tertiary: this text is drawn over the
-                // heat bar, which spends contrast the panel would otherwise
-                // give it. The quietest grey is for text on a plain surface.
-                Text(subject)
-                    .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundStyle(theme.textSecondary)
-                    .fixedSize()
+            // The widest form that fits. The name gives way, never the figures:
+            // the schema goes first, and only then is anything cut off.
+            ViewThatFits(in: .horizontal) {
+                name(subject: row.subject).fixedSize()
+                name(subject: row.shortSubject).fixedSize()
+                name(subject: row.shortSubject)
             }
-
-            // Keeps the numbers off the label even when the row is at its
-            // natural width and nothing is stretching it.
-            Spacer(minLength: 14)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help([row.title, row.subject].compactMap { $0 }.joined(separator: " on "))
 
             if let severity, severity >= .moderate {
                 Image(systemName: severity.symbolName)
@@ -257,5 +242,23 @@ private struct BreakdownRowView: View {
             }
         }
         .padding(.horizontal, 5)
+    }
+
+    private func name(subject: String?) -> some View {
+        HStack(spacing: 5) {
+            Text(row.title)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(theme.textPrimary)
+                .layoutPriority(1)
+
+            if let subject {
+                // Secondary rather than tertiary: this text is drawn over the
+                // heat bar, which spends contrast the panel would otherwise
+                // give it. The quietest grey is for text on a plain surface.
+                Text(subject)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(theme.textSecondary)
+            }
+        }
     }
 }

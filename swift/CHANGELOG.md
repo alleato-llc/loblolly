@@ -108,6 +108,10 @@
 
 ### Fixed
 
+- **The breakdown pane cut off its time column** at the default window size.
+  Rows were as wide as their longest name and the pane scrolled sideways, so on
+  a deep plan the figures were out of view. Rows now fit the pane; a long name
+  loses its schema, then its end, and shows in full on hover.
 - **An audit against the live database**, recorded finding by finding in
   [AUDIT.md](AUDIT.md). What changed for anyone using the app:
   - **The console could commit writes it showed as uncommitted**: after a failed

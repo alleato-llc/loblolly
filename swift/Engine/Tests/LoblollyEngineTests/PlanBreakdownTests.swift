@@ -115,6 +115,21 @@ struct PlanBreakdownTests {
         #expect(abs(total - 1) < 0.01)
     }
 
+    @Test("The short subject drops the schema and nothing else")
+    func shortSubjects() throws {
+        let rows = PlanBreakdown.rows(
+            for: try Fixtures.document("sample-plan-limit"), order: .planOrder)
+        let scan = try #require(rows.first { $0.subject == "shop.order_items" })
+        #expect(scan.shortSubject == "order_items")
+        for row in rows where row.subject == nil {
+            #expect(row.shortSubject == nil)
+        }
+        let index = BreakdownRow(
+            nodeID: 0, depth: 0, title: "Index Scan", subject: "orders_pkey",
+            kind: .indexScan, share: 0, selfTime: nil)
+        #expect(index.shortSubject == "orders_pkey")
+    }
+
     @Test("Trivial rows are flagged, not dropped")
     func trivialRowsAreKept() throws {
         // Half of this fixture's nodes fall under 1%, which is why they are
