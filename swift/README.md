@@ -338,7 +338,7 @@ inspector being read against the wrong text.
 ## Development
 
 ```bash
-cd Engine && swift test          # the analysis suite: 233 tests, ~0.2s
+cd Engine && swift test          # the analysis suite: 236 tests, ~0.2s
 cd .. && xcodebuild -project Loblolly.xcodeproj -scheme Loblolly build
 ./scripts/check_layering.py
 ./scripts/check_file_shape.py

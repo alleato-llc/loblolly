@@ -138,6 +138,37 @@ struct DiagnosticRankingTests {
         #expect(summary.paragraphs.last == "Highest-value changes: (1) Large. (2) Small.")
     }
 
+    @Test("Workers are planned until something has run")
+    func workerWording() throws {
+        func workers(_ extra: String) throws -> MetricPresentation {
+            let document = try ExplainParser.parse(json: """
+                [{"Plan": {"Node Type": "Gather", "Startup Cost": 0, "Total Cost": 1,
+                  "Plan Rows": 1, "Plan Width": 4, "Workers Planned": 2\(extra)}}]
+                """)
+            return try #require(
+                MetricGuide.present(.workers, for: document.root, in: document))
+        }
+        let planned = try workers("")
+        #expect(planned.value == "2 planned")
+        #expect(planned.severity == nil)
+        #expect(!planned.explanation.contains("pool"))
+
+        let ran = try workers(", \"Workers Launched\": 2")
+        #expect(ran.value == "2 of 2")
+        #expect(ran.explanation.contains("1 in 3"))
+    }
+
+    @Test("A column named like a keyword links to the query")
+    func keywordColumnLinks() throws {
+        let document = try ExplainParser.parse(json: "[{\"Plan\": \(scan("\"Filter\": \"(t.key = 1)\""))}]")
+        let sql = "SELECT 1 FROM t WHERE t.key = 1"
+        let ranges = QueryLinkIndex.build(document: document, query: sql)
+            .ranges(for: document.root.id, in: sql)
+        #expect(ranges.contains {
+            $0.role == .condition && (sql as NSString).substring(with: $0.range) == "t.key"
+        })
+    }
+
     @Test("Join types say which rows survive")
     func joinTypes() throws {
         for (type, expected) in [("Left", "first input even when"),

@@ -72,7 +72,7 @@ means the change compiles and was not exercised.
 
 | ID | Finding | Status |
 |---|---|---|
-| U1 | Plain `EXPLAIN` says "0 of 2 workers started"; "a 3th of the work" | fixed: no test |
+| U1 | Plain `EXPLAIN` says "0 of 2 workers started"; "a 3th of the work" | fixed: test |
 | U2 | The inner side of a nested loop under a `Gather` claims "6723 parallel workers" | fixed: test |
 | U3 | Semi, anti, right and full joins are described as left joins | fixed: test |
 | U4 | A copied JSON branch does not escape quotes or newlines | fixed: test |
@@ -83,9 +83,12 @@ means the change compiles and was not exercised.
 | U9 | `EXPLAIN SELECT …` in the editor is treated as a write, so rows are not collected | fixed: test, container |
 | U10 | `E'it\'s'` strings are mis-tokenised | fixed: test |
 | U11 | Partition scans are not linked to the query | fixed: test, container |
+| U12 | A column named like a keyword (`o.key`) is coloured as one and not linked | fixed: test |
 
 ## Not fixed
 
+- An unqualified name that is also a keyword (`SELECT key FROM t`) is still
+  coloured as a keyword and not linked. Telling them apart takes a parser.
 - A `SELECT` that calls a function which writes is treated as a read, so
   Transaction mode does not protect it. The text of the statement does not say.
 - Types the app cannot decode are named rather than shown when they come back

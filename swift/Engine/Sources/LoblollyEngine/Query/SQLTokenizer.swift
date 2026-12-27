@@ -199,8 +199,12 @@ public enum SQLTokenizer {
             if isIdentifierStart(scalar) {
                 while i < scalars.count, isIdentifierPart(scalars[i]) { i += 1 }
                 let word = text(start, i)
+                // Postgres accepts most of these words as names, and beside a
+                // dot a word cannot be anything else: `o.key`, `first.id`.
+                let isQualified = tokens.last?.text == "."
+                    || (i < scalars.count && scalars[i] == ".")
                 let kind: SQLToken.Kind =
-                    keywords.contains(word.lowercased()) ? .keyword : .identifier
+                    !isQualified && keywords.contains(word.lowercased()) ? .keyword : .identifier
                 tokens.append(SQLToken(kind: kind, range: range(start, i), text: word))
                 continue
             }

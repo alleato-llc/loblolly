@@ -123,6 +123,16 @@ struct ConsoleTransactionTests {
         #expect(!SQLInspector.supportsCursor("INSERT INTO t VALUES (1) RETURNING a"))
     }
 
+    @Test("A keyword beside a dot is a name")
+    func qualifiedKeywords() {
+        let tokens = SQLTokenizer.tokenize("SELECT o.key, first.id FROM t ORDER BY o.index")
+        #expect(tokens.filter(\.isNameLike).map(\.text)
+            == ["o", "key", "first", "id", "t", "o", "index"])
+        #expect(!SQLInspector.classify("WITH a AS (SELECT 1) SELECT a.delete FROM a").isMutating)
+        // On its own it is still a keyword.
+        #expect(SQLTokenizer.tokenize("PRIMARY KEY").allSatisfy { $0.kind == .keyword })
+    }
+
     @Test("A backslash in an E string escapes the quote after it")
     func escapeStrings() {
         let tokens = SQLTokenizer.tokenize(#"SELECT E'it\'s; DELETE' FROM t"#)
