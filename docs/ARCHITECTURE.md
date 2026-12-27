@@ -58,6 +58,20 @@ implementation disagreeing with the first means one of them has a bug.
 `Actual Total Time × Actual Loops` minus the same figure summed over its
 children, clamped at zero. Ranking by inclusive time just re-ranks by depth.
 
+**An InitPlan's time is not where it is printed.** `EXPLAIN` lists a CTE or an
+uncorrelated subquery under the node it is attached to, but it runs when its
+result is first needed, so its time is inside whichever node asked. Subtract it
+from there: the CTE Scan, or the node whose expressions mention `(InitPlan 1)`
+— or the `Gather` above that node, which evaluates it for its workers.
+Subtracting it from the printed parent counts it twice. On a serial plan the
+exclusive times must add up to the root's inclusive time, which makes this easy
+to test. The same goes for buffers and I/O time.
+
+**Know which counts are totals.** `Actual Rows` and every `Rows Removed by …`
+are averages per loop. `Heap Fetches`, `Exact`/`Lossy Heap Blocks` and all
+buffer counts are totals. A threshold on rows read has to compare totals, or it
+misses the small scan that ran a thousand times.
+
 **Shares are of total work, not wall time.** Below a `Gather`, Postgres reports
 per-worker averages, so multiplying by loops sums worker time while the clock
 does not. Dividing by execution time makes a parallel plan's shares total well
@@ -68,19 +82,25 @@ two are identical.
 counts *processes* that ran the node once each, and the reported rows and times
 are per-process averages. Everywhere else it counts genuine re-execution. The
 number looks the same; a port that conflates them will report nonsense on one
-or the other.
+or the other. The two combine: the inner side of a nested loop beneath a
+`Gather` re-runs in every process, and its loops are the sum.
 
 **A `LIMIT` only reaches as far as the first blocking node.** Nodes under a
 limit legitimately produce fewer rows than estimated, so that gap is not a
 planner error — but a `Sort`, `Hash`, `HashAggregate`, `Aggregate`,
-`Materialize`, `WindowAgg`, `SetOp` or `RecursiveUnion` must consume its whole
-input regardless. (Incremental Sort and GroupAggregate emit per group and Merge
-Join streams, so a limit above them *does* propagate down.)
+or `SetOp` must consume its whole input regardless. Incremental Sort and
+GroupAggregate emit per group, Merge Join streams, and so do three that sound as
+if they block: `Materialize` stores rows as they are asked for, `WindowAgg` reads
+no further than its frame needs, and `RecursiveUnion` hands over rows as it finds
+them. A limit above any of those *does* propagate down. A CTE stops early only if
+every scan that reads it does; other InitPlans are out of a limit's reach.
 Everything below such a node runs to completion and its estimates are fair to
 judge.
 
 **Estimation error is per-loop.** `Plan Rows` and `Actual Rows` are both
-per-iteration figures. Neither is scaled by loops before comparing.
+per-iteration figures. Neither is scaled by loops before comparing. Three cases
+have nothing to compare: a node with 0 loops never ran, `BitmapAnd` and
+`BitmapOr` always report 0 rows, and `COSTS OFF` leaves no estimate.
 
 **Query links are offsets, so they expire.** The plan↔SQL mapping is character
 ranges into one exact string. The moment the query changes they address text
@@ -100,6 +120,13 @@ Eighteen rules, ranked by severity (`info`, `low`, `moderate`, `high`,
 `critical`). Thresholds are one implementation's judgement, not part of the
 contract — but a port that ships wildly different ones is a different tool.
 
+Within a severity, findings are ordered by the share of the plan's work they are
+about. The same finding on several partitions of one table is one finding. A
+hotspot is never worse than moderate and never affects the overall verdict:
+something always does most of the work, including in a plan that could not be
+better. An overestimate is never worse than moderate either; underestimates are
+the direction that does damage. Rows below are totals across loops.
+
 | Rule | Fires when |
 |---|---|
 | `hotspot` | a node is ≥25% of the plan's work, ≥1ms, and the plan has >1 node |
@@ -107,14 +134,14 @@ contract — but a port that ships wildly different ones is a different tool.
 | `sequentialScan` | a seq scan reads ≥10k rows and discards ≥90% |
 | `diskSort` | `Sort Method` contains "external" |
 | `hashSpill` | `Hash Batches` > 1 |
-| `tempFiles` | temp blocks written with no sort or hash spill to explain them |
+| `tempFiles` | temp blocks written with no sort or hash spill, here or in a hash just beneath, to explain them |
 | `heapFetches` | an index-only scan hits the heap for ≥10% of rows |
-| `lossyBitmap` | `Rows Removed by Index Recheck` > 0 |
+| `lossyBitmap` | `Lossy Heap Blocks` > 0 and a recheck removed rows (some indexes recheck even an exact bitmap) |
 | `nestedLoopBlowup` | inner side re-run ≥10k times and costing real time |
-| `filterDiscard` | a non-scan node discards ≥90% of ≥10k rows |
+| `filterDiscard` | any node but a seq scan discards ≥10k rows and ≥90% of what it reads |
 | `joinFilterDiscard` | `Rows Removed by Join Filter` ≥ 10k |
 | `parallelShortfall` | fewer workers launched than planned |
-| `ioBound` | ≥1000 blocks read and ≥30% of the node's time spent waiting |
+| `ioBound` | ≥1000 blocks read and ≥30% of the node's own time spent waiting on its own reads |
 | `memoizeIneffective` | hit ratio <50% over ≥1000 lookups |
 | `planningDominates` | planning time exceeds execution and is >5ms |
 | `triggerOverhead` | triggers are ≥10% of runtime |
@@ -173,13 +200,26 @@ transactions the user started themselves, including the three statements that
 a transaction, and `COMMIT PREPARED` / `ROLLBACK PREPARED` finish someone
 else's.
 
+Do not rely on that inference alone, because being wrong commits a write the
+person believed they could undo. The server knows; ask it after any failure in a
+transaction and before any write that depends on one. A failed `COMMIT` ends the
+transaction where a failed `SELECT` aborts it. And a transaction dies with its
+connection, so never reconnect silently: say that it is gone, and do not run the
+statement that was meant for it.
+
 ## Reading result cells
 
 Worth checking before trusting a grid, whatever driver a port uses. Most
 Postgres drivers request the **binary** wire format wherever a type supports
 it, so reading a cell's raw bytes as text works for `EXPLAIN (FORMAT JSON)` —
 `json` has no binary format — and produces mojibake for every `bigint` and
-`numeric`. Decode each cell as its own type.
+`numeric`. Decode each cell as its own type, without going through a type that
+holds less: `numeric` exceeds every native number, and dates include `infinity`
+and BC. For the many types not worth decoding, have the server cast to `text`,
+and never show undecoded bytes.
+
+A limit on rows shown is not a limit on rows sent. Read through a cursor, or the
+server delivers the whole table to a grid that shows 500 of it.
 
 Keep SQL `NULL` distinguishable from the empty string, too. They are different
 values, and a grid that renders both as blank hides a distinction Postgres was

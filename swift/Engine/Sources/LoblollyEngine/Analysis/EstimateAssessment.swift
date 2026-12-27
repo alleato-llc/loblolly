@@ -21,6 +21,8 @@ extension ExplainDocument {
     public static let misestimateFactor = 10.0
     /// Above this the planner was working from badly wrong information.
     public static let severeMisestimateFactor = 100.0
+    /// And above this it might as well have been guessing.
+    public static let extremeMisestimateFactor = 1_000.0
     /// Being "20x off" on five rows is noise; the absolute numbers have to
     /// matter before the error does.
     public static let misestimateMinRows = 100.0
@@ -40,7 +42,11 @@ extension ExplainDocument {
               max(node.metrics.actualRows ?? 0, node.metrics.planRows)
                   >= Self.misestimateMinRows
         else { return nil }
-
+        // An overestimate wastes some memory or picks a sort that was not
+        // needed. An underestimate is what turns into a nested loop run a
+        // million times, so only that direction goes past moderate.
+        guard node.metrics.estimateWasLow else { return .moderate }
+        if factor >= Self.extremeMisestimateFactor { return .critical }
         return factor >= Self.severeMisestimateFactor ? .high : .moderate
     }
 }

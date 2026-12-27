@@ -95,17 +95,25 @@ final class ConsoleModel {
         settings: ConnectionSettings,
         password: String?
     ) async {
-        let effect = SQLInspector.transactionEffect(sql)
+        guard !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
+
+        guard await prepare(typed: typed, settings: settings, password: password)
+        else { return }
+
+        // The state decides whether a write gets a transaction, so before one
+        // relies on it, the server confirms it.
+        if transaction.isOpen, SQLInspector.classify(sql).isMutating {
+            guard await confirmTransaction(typed: typed) else { return }
+        }
 
         // Open a transaction before the first write, and only before a write:
         // holding one open for a `SELECT` would pin a snapshot and keep the
         // session idle-in-transaction for as long as somebody is reading, which
         // buys nothing -- a read has nothing to undo.
-        if transactionMode == .manual,
-           !transaction.isOpen,
-           effect == .none,
-           SQLInspector.classify(sql).isMutating {
-            let opened = await send("BEGIN", settings: settings, password: password)
+        if transaction.needsBegin(before: sql, mode: transactionMode) {
+            let opened = await send("BEGIN")
             guard case .status = opened else {
                 // Could not open one: report it and do not run the write
                 // unprotected, which is the opposite of what was asked for.
@@ -118,8 +126,35 @@ final class ConsoleModel {
                 duration: nil)
         }
 
-        let outcome = await send(sql, settings: settings, password: password)
-        record(outcome, typed: typed, effect: effect)
+        await record(await send(sql), typed: typed,
+                     effect: SQLInspector.transactionEffect(sql))
+    }
+
+    /// Opens the session if need be. False when the statement must not run.
+    ///
+    /// A transaction lives and dies with its connection. If the connection is a
+    /// new one, the transaction this statement was meant for no longer exists,
+    /// and running it anyway would commit it on its own -- so it does not run.
+    private func prepare(
+        typed: String,
+        settings: ConnectionSettings,
+        password: String?
+    ) async -> Bool {
+        let readiness = await session.prepare(
+            settings: settings,
+            password: password?.isEmpty == false ? password : nil)
+        switch readiness {
+        case .same:
+            return true
+        case .opened:
+            guard transaction.isOpen else { return true }
+            loseTransaction(typed: typed)
+            return false
+        case .failed(let message):
+            transaction = .none
+            append(typed, .failure(message), duration: nil)
+            return false
+        }
     }
 
     /// Applies an outcome to the scrollback and to the transaction state.
@@ -127,48 +162,54 @@ final class ConsoleModel {
         _ outcome: ConsoleOutcome,
         typed: String,
         effect: TransactionEffect
-    ) {
+    ) async {
+        let failed: Bool
         switch outcome {
         case .rows(let result):
             append(typed, .rows(result), duration: result.duration)
-            advance(effect)
+            failed = false
         case .status(let message, let duration):
             append(typed, .status(message), duration: duration)
-            advance(effect)
+            failed = false
         case .failed(let message):
             append(typed, .failure(message), duration: nil)
-            // Postgres refuses every later statement in a failed transaction,
-            // so the pane has to stop offering Commit and start insisting on a
-            // roll back.
-            if transaction.isOpen { transaction = .aborted }
+            failed = true
         }
+
+        let needsConfirmation = transaction.needsConfirmation(after: effect, failed: failed)
+        if !failed { transaction.succeeded(effect) }
+        if needsConfirmation { _ = await confirmTransaction(typed: nil) }
     }
 
-    private func advance(_ effect: TransactionEffect) {
-        switch effect {
-        case .begins:
-            transaction = .open(statements: 0)
-        case .commits, .rollsBack:
-            transaction = .none
-        case .none:
-            if case .open(let count) = transaction {
-                transaction = .open(statements: count + 1)
-            }
+    /// Replaces what the console believes with what the server says. False when
+    /// a transaction it believed in turned out to be gone and `typed` was about
+    /// to rely on it.
+    private func confirmTransaction(typed: String?) async -> Bool {
+        let wasOpen = transaction.isOpen
+        guard let status = await session.transactionStatus() else {
+            if wasOpen { loseTransaction(typed: typed) }
+            return false
         }
+        transaction.reconcile(with: status)
+        if let typed, wasOpen, !transaction.isOpen {
+            loseTransaction(typed: typed)
+            return false
+        }
+        return true
     }
 
-    private func send(
-        _ sql: String,
-        settings: ConnectionSettings,
-        password: String?
-    ) async -> ConsoleOutcome {
-        isRunning = true
-        defer { isRunning = false }
-        return await session.run(
-            sql,
-            settings: settings,
-            password: password?.isEmpty == false ? password : nil,
-            rowLimit: Self.rowLimit)
+    private func loseTransaction(typed: String?) {
+        transaction = .none
+        append(typed ?? "", .failure(
+            "The open transaction is gone: its connection was closed or changed, and "
+            + "the server rolled it back."
+            + (typed == nil ? "" : " This statement was not run.")),
+            duration: nil)
+    }
+
+    private func send(_ sql: String) async -> ConsoleOutcome {
+        await session.run(
+            sql, isInTransaction: transaction.isOpen, rowLimit: Self.rowLimit)
     }
 
     private func describe(_ outcome: ConsoleOutcome) -> String {
@@ -184,25 +225,34 @@ final class ConsoleModel {
         settings: ConnectionSettings,
         password: String?
     ) async {
-        guard transaction.isOpen else { return }
-        let sql = commit ? "COMMIT" : "ROLLBACK"
-        let outcome = await send(sql, settings: settings, password: password)
+        guard transaction.isOpen, !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
 
-        switch outcome {
+        let sql = commit ? "COMMIT" : "ROLLBACK"
+        guard await prepare(typed: sql, settings: settings, password: password),
+              await confirmTransaction(typed: sql) else { return }
+
+        let before = transaction
+        switch await send(sql) {
         case .failed(let message):
             append(sql, .failure(message), duration: nil)
-            // A failed COMMIT has already rolled the transaction back; a failed
-            // ROLLBACK means the session is gone. Either way nothing is open.
-            transaction = .none
+            _ = await confirmTransaction(typed: nil)
         default:
-            let statements: Int
-            if case .open(let count) = transaction { statements = count } else { statements = 0 }
             transaction = .none
-            append(sql, .status(commit
-                ? "Committed \(statements) statement\(statements == 1 ? "" : "s")."
-                : "Rolled back. Nothing from that transaction was kept."),
-                duration: nil)
+            append(sql, .status(Self.summary(ofEnding: before, commit: commit)), duration: nil)
         }
+    }
+
+    private static func summary(
+        ofEnding transaction: ConsoleTransactionState,
+        commit: Bool
+    ) -> String {
+        // `COMMIT` on a failed transaction succeeds and rolls back.
+        guard commit, case .open(let count) = transaction else {
+            return "Rolled back. Nothing from that transaction was kept."
+        }
+        return "Committed \(count) statement\(count == 1 ? "" : "s")."
     }
 
     private func apply(_ toggle: ConsoleToggle, typed: String) {

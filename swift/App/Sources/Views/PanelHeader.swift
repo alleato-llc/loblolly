@@ -69,14 +69,8 @@ struct PanelHeader<Accessory: View>: View {
                     ? "Put this back and bring \(restoreTargetName) forward"
                     : "Swap this with \(layout.primary.title.lowercased())",
                 tinted: layout.isMaximised(panel),
-                action: { layout.toggleMaximised(maximiseTarget) })
+                action: { layout.toggleMaximised(panel) })
         }
-    }
-
-    /// Maximising the panel already in the middle means swapping it back, which
-    /// is the same operation applied to whatever it displaced.
-    private var maximiseTarget: Panel {
-        layout.isMaximised(panel) ? layout.panel(in: panel.home) : panel
     }
 
     private var restoreTargetName: String {

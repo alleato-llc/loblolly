@@ -91,6 +91,7 @@ struct SQLEditorView: NSViewRepresentable {
         private var isStyling = false
         private var lastStyledText = ""
         private var lastHighlights: [LinkedRange] = []
+        private var lastTheme: Theme?
 
         init(_ parent: SQLEditorView) {
             self.parent = parent
@@ -135,9 +136,11 @@ struct SQLEditorView: NSViewRepresentable {
             let source = textView.string
             // Re-tokenising on every keystroke is fine for query-sized text,
             // but skip the work when nothing relevant changed.
-            guard source != lastStyledText || highlights != lastHighlights else { return }
+            guard source != lastStyledText || highlights != lastHighlights
+                || parent.theme != lastTheme else { return }
             lastStyledText = source
             lastHighlights = highlights
+            lastTheme = parent.theme
 
             guard let storage = textView.textStorage else { return }
             let full = NSRange(location: 0, length: (source as NSString).length)

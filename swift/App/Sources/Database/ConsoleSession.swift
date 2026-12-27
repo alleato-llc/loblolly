@@ -14,6 +14,17 @@ enum ConsoleOutcome: Sendable {
     case failed(String)
 }
 
+/// Whether the session a statement is about to run on is the one before it ran
+/// on.
+enum ConsoleReadiness: Sendable, Equatable {
+    /// The same backend as last time.
+    case same
+    /// A new backend. Whatever the last one held -- a transaction, temp tables,
+    /// settings -- is gone.
+    case opened
+    case failed(String)
+}
+
 /// A long-lived connection for the console.
 ///
 /// Deliberately not the one-shot connection `PostgresService` uses. A console
@@ -21,13 +32,18 @@ enum ConsoleOutcome: Sendable {
 /// it depends on the next statement landing on the same backend as the last.
 /// Reconnecting per statement would silently discard every one of those.
 ///
+/// For the same reason, reconnecting is never silent: `prepare` opens the
+/// session and says whether it had to, and `run` only uses what is open. A
+/// statement meant for a transaction must not land on a fresh connection, where
+/// it would commit on its own.
+///
 /// The other difference is bigger. `PostgresService.explain` always rolls back;
 /// this does not. A console that quietly undid your `INSERT` would be worse
 /// than one that runs it: you would believe it had worked.
 actor ConsoleSession {
 
     private var connection: PostgresConnection?
-    private var currentTarget: String?
+    private var identity: String?
     private let logger: Logger
 
     init() {
@@ -38,46 +54,69 @@ actor ConsoleSession {
 
     var isConnected: Bool { connection != nil }
 
-    /// Runs one statement, opening the session if it is not already open.
-    func run(
-        _ sql: String,
-        settings: ConnectionSettings,
-        password: String?,
-        rowLimit: Int
-    ) async -> ConsoleOutcome {
+    /// Makes sure a session for these settings is open.
+    func prepare(settings: ConnectionSettings, password: String?) async -> ConsoleReadiness {
+        // Pointing the app at another server, or another user, has to move the
+        // console with it, or you would be typing as somebody you are not.
+        if let connection, identity == settings.sessionIdentity, !connection.isClosed {
+            return .same
+        }
         do {
-            let connection = try await session(settings: settings, password: password)
-            let started = ContinuousClock.now
-            let rows = try await connection.query(
-                PostgresQuery(unsafeSQL: sql), logger: logger)
-
-            var columns: [String] = []
-            var output: [[String?]] = []
-            var truncated = false
-
-            for try await row in rows {
-                if columns.isEmpty { columns = row.map(\.columnName) }
-                guard output.count < rowLimit else {
-                    truncated = true
-                    break
-                }
-                output.append(row.map(PostgresCellText.text(from:)))
-            }
-
-            let elapsed = Self.milliseconds(since: started)
-            guard !columns.isEmpty else {
-                return .status("OK", duration: elapsed)
-            }
-            return .rows(QueryResult(
-                columns: columns,
-                rows: output,
-                isTruncated: truncated,
-                duration: elapsed))
+            await disconnect()
+            try await open(settings: settings, password: password)
+            return .opened
         } catch {
-            // A failed statement can leave the session in an aborted
-            // transaction, where everything after it fails with the same
-            // unhelpful message. Postgres's own client tells you; so do we.
             return .failed(PostgresCellText.message(for: error))
+        }
+    }
+
+    /// Runs one statement on the open session.
+    ///
+    /// `isInTransaction` decides how a `SELECT` is read. A cursor needs a
+    /// transaction, so outside one it gets its own, ended before this returns.
+    func run(_ sql: String, isInTransaction: Bool, rowLimit: Int) async -> ConsoleOutcome {
+        guard let connection, !connection.isClosed else {
+            return .failed("The connection is closed.")
+        }
+        let reader = PostgresReader(connection: connection, logger: logger)
+        do {
+            let result: QueryResult
+            if !SQLInspector.supportsCursor(sql) {
+                result = try await reader.read(sql, limit: rowLimit)
+            } else if isInTransaction {
+                result = try await reader.readThroughCursor(sql, limit: rowLimit)
+            } else {
+                try await reader.run("BEGIN")
+                do {
+                    result = try await reader.readThroughCursor(sql, limit: rowLimit)
+                    // Commit, not roll back: a function called from the SELECT
+                    // may have written, and in this mode that sticks.
+                    try await reader.run("COMMIT")
+                } catch {
+                    try? await reader.run("ROLLBACK")
+                    throw error
+                }
+            }
+            return result.columns.isEmpty
+                ? .status("OK", duration: result.duration)
+                : .rows(result)
+        } catch {
+            return .failed(PostgresCellText.message(for: error))
+        }
+    }
+
+    /// Asks the server whether a transaction is open. Nil when the session is
+    /// gone, in which case nothing is.
+    func transactionStatus() async -> ServerTransactionStatus? {
+        guard let connection, !connection.isClosed else { return nil }
+        let reader = PostgresReader(connection: connection, logger: logger)
+        do {
+            try await reader.run("SAVEPOINT loblolly_probe")
+            try await reader.run("RELEASE SAVEPOINT loblolly_probe")
+            return .open
+        } catch {
+            guard let code = (error as? PSQLError)?.serverInfo?[.sqlState] else { return nil }
+            return ServerTransactionStatus(savepointErrorCode: code)
         }
     }
 
@@ -85,20 +124,10 @@ actor ConsoleSession {
     func disconnect() async {
         try? await connection?.close()
         connection = nil
-        currentTarget = nil
+        identity = nil
     }
 
-    private func session(
-        settings: ConnectionSettings,
-        password: String?
-    ) async throws -> PostgresConnection {
-        // Pointing the app at another server has to move the console with it,
-        // or you would be typing at a database you are no longer looking at.
-        if let connection, currentTarget == settings.displayTarget, !connection.isClosed {
-            return connection
-        }
-        await disconnect()
-
+    private func open(settings: ConnectionSettings, password: String?) async throws {
         let tls: PostgresConnection.Configuration.TLS
         switch settings.tlsMode {
         case .disable: tls = .disable
@@ -120,17 +149,11 @@ actor ConsoleSession {
 
         let path = settings.searchPath.trimmingCharacters(in: .whitespaces)
         if !path.isEmpty {
-            _ = try? await opened.query(
-                PostgresQuery(unsafeSQL: "SET search_path = \(path)"), logger: logger)
+            try? await PostgresReader(connection: opened, logger: logger)
+                .run("SET search_path = \(path)")
         }
 
         connection = opened
-        currentTarget = settings.displayTarget
-        return opened
-    }
-
-    private static func milliseconds(since start: ContinuousClock.Instant) -> Double {
-        let elapsed = (ContinuousClock.now - start).components
-        return Double(elapsed.seconds) * 1_000 + Double(elapsed.attoseconds) / 1e15
+        identity = settings.sessionIdentity
     }
 }

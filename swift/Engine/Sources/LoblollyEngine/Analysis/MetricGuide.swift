@@ -101,7 +101,10 @@ public enum MetricGuide {
 
         // MARK: Predicted
 
+        // Both are absent when the plan was taken with COSTS off, and a 0 would
+        // read as the planner's estimate.
         case .estimatedRows:
+            guard node.raw["Plan Rows"] != nil else { return nil }
             return make(kind, "Rows expected", "Plan Rows", Fmt.rows(m.planRows), """
                 How many rows the planner believed this node would produce, per \
                 execution. Chosen from table statistics before the query ran. \
@@ -110,6 +113,7 @@ public enum MetricGuide {
                 """)
 
         case .estimatedCost:
+            guard node.raw["Total Cost"] != nil else { return nil }
             let value = "\(Fmt.rows(m.startupCost))…\(Fmt.rows(m.totalCost))"
             return make(kind, "Estimated cost", "Startup Cost…Total Cost", value, """
                 The planner's own cost units -- not milliseconds, and not \
@@ -163,7 +167,7 @@ public enum MetricGuide {
                 together (\(Fmt.duration(document.totalWork))).\(parallelNote) Shares \
                 across the whole plan add up to 100%.
                 """,
-                        severity: share >= 0.5 ? .high : (share >= 0.25 ? .moderate : nil))
+                        severity: document.hotspotSeverity(for: node))
 
         case .rowsProduced:
             guard let rows = m.actualRows else { return nil }
@@ -177,7 +181,7 @@ public enum MetricGuide {
 
         case .totalRows:
             guard m.actualLoops > 1, let total = m.totalActualRows else { return nil }
-            let inParallel = document.parallelSubtreeNodeIDs.contains(node.id)
+            let inParallel = document.loopsCountProcesses(node)
             return make(kind, inParallel ? "Rows across all processes" : "Rows across all runs",
                         "Actual Rows × Actual Loops", Fmt.rows(total), inParallel
                         ? """
@@ -349,10 +353,11 @@ public enum MetricGuide {
                 """, severity: .moderate)
 
         case .ioReadTime:
-            guard let readTime = m.ioReadTime, readTime > 0 else { return nil }
+            guard let readTime = m.exclusiveIOReadTime, readTime > 0 else { return nil }
             return make(kind, "Time waiting on disk", "I/O Read Time",
                         Fmt.duration(readTime), """
-                Wall time this node spent blocked on reads. Only recorded when the \
+                Time this node itself spent blocked on reads, summed over any parallel \
+                processes. Only recorded when the \
                 server has track_io_timing on. Subtract this from the node's own \
                 time to see how much was actual computation.
                 """)
@@ -366,8 +371,9 @@ public enum MetricGuide {
                 """, severity: .moderate)
 
         case .rowsRemovedByFilter:
-            guard let removed = m.rowsRemovedByFilter, removed > 0 else { return nil }
-            let kept = m.actualRows ?? 0
+            guard let removed = m.acrossLoops(m.rowsRemovedByFilter), removed > 0
+            else { return nil }
+            let kept = m.totalActualRows ?? 0
             let ratio = removed / max(kept + removed, 1)
             return make(kind, "Rows read then discarded", "Rows Removed by Filter",
                         Fmt.rows(removed), """
@@ -381,7 +387,14 @@ public enum MetricGuide {
 
         case .workers:
             guard let planned = m.workersPlanned else { return nil }
-            let launched = m.workersLaunched ?? 0
+            guard let launched = m.workersLaunched else {
+                return make(kind, "Parallel workers", "Workers Planned",
+                            "\(planned) planned", """
+                    The planner costed this for \(planned) worker\(planned == 1 ? "" : "s") \
+                    alongside the leader. How many would really start is only known by \
+                    running it with ANALYZE.
+                    """)
+            }
             return make(kind, "Parallel workers", "Workers Launched / Planned",
                         "\(launched) of \(planned)", launched < planned
                         ? """
@@ -392,8 +405,8 @@ public enum MetricGuide {
                             """
                         : """
                             \(launched) worker process\(launched == 1 ? "" : "es") ran \
-                            alongside the leader. Together they share the rows, so each one \
-                            handles roughly a \(planned + 1)th of the work.
+                            alongside the leader. Together they share the rows, so each \
+                            handles roughly 1 in \(planned + 1) of them.
                             """,
                         severity: launched < planned ? .moderate : nil)
         }

@@ -61,6 +61,9 @@ struct ConnectionSettings: Codable, Sendable, Hashable, Identifiable {
 
     var displayTarget: String { "\(host):\(port)/\(database)" }
 
+    /// What makes a console session this connection's and not another's.
+    var sessionIdentity: String { "\(keychainAccount)#\(tlsMode.rawValue)" }
+
     /// Keychain account key. Tied to the identity of the server, not to `id`,
     /// so renaming a connection does not orphan its password.
     var keychainAccount: String { "\(username)@\(host):\(port)/\(database)" }

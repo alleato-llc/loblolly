@@ -29,6 +29,10 @@ struct DiagnosticTests {
             let findings = DiagnosticEngine.analyze(try Fixtures.document(name))
             let severities = findings.map(\.severity)
             #expect(severities == severities.sorted(by: >))
+            for (above, below) in zip(findings, findings.dropFirst())
+            where above.severity == below.severity {
+                #expect(above.share >= below.share, "ties go to the larger share")
+            }
         }
     }
 

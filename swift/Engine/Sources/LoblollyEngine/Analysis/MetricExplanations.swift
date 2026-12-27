@@ -96,7 +96,17 @@ extension MetricGuide {
     ) -> String {
         let loops = Fmt.rows(node.metrics.actualLoops)
 
-        if document.parallelSubtreeNodeIDs.contains(node.id) {
+        if let processes = document.processesByNode[node.id],
+           !document.loopsCountProcesses(node) {
+            return """
+                Re-run \(loops) times in total, spread over \(processes) parallel \
+                processes: typically the inner side of a join, run once for every row \
+                its process got from the outer side. Row counts and timings are per \
+                execution.
+                """
+        }
+
+        if document.loopsCountProcesses(node) {
             let workers = Int(node.metrics.actualLoops) - 1
             return """
                 This did not run \(loops) times over. It ran once in each of \(loops) \
@@ -136,7 +146,7 @@ extension MetricGuide {
     ) -> String {
         var text: String
 
-        if document.parallelSubtreeNodeIDs.contains(node.id),
+        if document.loopsCountProcesses(node),
            node.metrics.actualLoops > 1 {
             text = """
                 The average number of rows produced by each of the \

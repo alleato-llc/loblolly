@@ -395,9 +395,9 @@
             <div class="rule"><span class="name">hashSpill</span><span class="when"><code>Hash Batches</code> &gt; 1 — the hash table did not fit in <code>work_mem</code></span></div>
             <div class="rule"><span class="name">tempFiles</span><span class="when">temp blocks written with no sort or hash spill to explain them</span></div>
             <div class="rule"><span class="name">heapFetches</span><span class="when">an index-only scan hits the heap for ≥10% of its rows</span></div>
-            <div class="rule"><span class="name">lossyBitmap</span><span class="when">the bitmap went lossy: <code>Rows Removed by Index Recheck</code> &gt; 0</span></div>
+            <div class="rule"><span class="name">lossyBitmap</span><span class="when">the bitmap outgrew memory: <code>Lossy Heap Blocks</code> &gt; 0 and a recheck removed rows</span></div>
             <div class="rule"><span class="name">nestedLoopBlowup</span><span class="when">the inner side re-runs ≥10k times and costs real time</span></div>
-            <div class="rule"><span class="name">filterDiscard</span><span class="when">a non-scan node discards ≥90% of ≥10k rows</span></div>
+            <div class="rule"><span class="name">filterDiscard</span><span class="when">any node but a seq scan discards ≥10k rows, ≥90% of what it reads</span></div>
             <div class="rule"><span class="name">joinFilterDiscard</span><span class="when"><code>Rows Removed by Join Filter</code> ≥ 10k</span></div>
             <div class="rule"><span class="name">parallelShortfall</span><span class="when">fewer workers launched than the planner asked for</span></div>
             <div class="rule"><span class="name">ioBound</span><span class="when">≥1000 blocks read and ≥30% of the node's time spent waiting on them</span></div>
@@ -443,7 +443,7 @@ open Loblolly.xcodeproj    # ⌘R</code></pre>
             The analysis engine is a plain SwiftPM package with no dependencies
             at all, so it runs without Xcode:
           </p>
-          <pre class="block"><code>cd swift/Engine &amp;&amp; swift test   # 196 tests, no window server, ~0.2s</code></pre>
+          <pre class="block"><code>cd swift/Engine &amp;&amp; swift test   # 233 tests, no window server, ~0.2s</code></pre>
         </section>
 
         <section class="support" id="source">

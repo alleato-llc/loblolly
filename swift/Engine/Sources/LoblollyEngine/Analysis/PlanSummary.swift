@@ -29,7 +29,10 @@ public struct PlanSummary: Sendable, Hashable {
         findings: [Diagnostic]
     ) -> PlanSummary {
         let nodes = document.allNodes
-        let worst = findings.map(\.severity).max() ?? .info
+        // A hotspot says where the work is, not that there is too much of it.
+        // Every plan has one, so it does not get a say in the verdict.
+        let problems = findings.filter { $0.rule != .hotspot }
+        let worst = problems.map(\.severity).max() ?? .info
 
         // MARK: Headline
 
@@ -42,7 +45,7 @@ public struct PlanSummary: Sendable, Hashable {
 
         // MARK: Verdict
 
-        let actionable = findings.filter { $0.severity >= .moderate }
+        let actionable = problems.filter { $0.severity >= .moderate }
         let verdict: String
         switch worst {
         case .critical:
@@ -114,13 +117,13 @@ public struct PlanSummary: Sendable, Hashable {
                     + "only the planner's estimates are available."))
         }
 
-        if let hotspot = document.nodesByExclusiveTime.first, document.hasActuals {
+        if let hotspot = document.nodesByExclusiveTime.first, document.totalWork > 0 {
             let share = document.timeShare(of: hotspot)
             stats.append(Stat(
                 label: "Hotspot",
                 value: hotspot.title,
                 caption: "\(Fmt.percent(share)) of plan work",
-                severity: share >= 0.5 ? .high : (share >= 0.25 ? .moderate : nil),
+                severity: document.hotspotSeverity(for: hotspot),
                 explanation: "The node that spent the most time on its own work, as "
                     + "opposed to waiting on its children. This is where to look first, "
                     + "though a node can be expensive and still be the right plan."))
@@ -155,10 +158,10 @@ public struct PlanSummary: Sendable, Hashable {
                     + "shared buffers. A low cache-hit ratio means these timings "
                     + "reflect a cold cache and will improve on a repeat run."))
         }
-        if buffers.totalTemp > 0 {
+        if buffers.tempWritten > 0 {
             stats.append(Stat(
                 label: "Temp files",
-                value: Fmt.blocks(buffers.totalTemp),
+                value: Fmt.blocks(buffers.tempWritten),
                 caption: "spilled to disk",
                 severity: .moderate,
                 explanation: "Scratch data written to disk because it did not fit in "
@@ -286,7 +289,7 @@ public struct PlanSummary: Sendable, Hashable {
         let spills = findings.filter { $0.rule == .diskSort || $0.rule == .hashSpill }
         guard !spills.isEmpty else { return nil }
 
-        let temp = document.totalBuffers.totalTemp
+        let temp = document.totalBuffers.tempWritten
         var sentence = "Parts of this query did not fit in memory. "
         sentence += spills
             .map { $0.title.prefix(1).lowercased() + $0.title.dropFirst() }
@@ -318,8 +321,16 @@ public struct PlanSummary: Sendable, Hashable {
     }
 
     private static func actionParagraph(_ findings: [Diagnostic]) -> String {
-        let recommendations = findings
-            .compactMap(\.recommendation)
+        // By value, as the heading promises: severity says how bad a finding is,
+        // share says how much of the query it is about. The sort is stable, so
+        // severity still settles ties.
+        let recommendations = findings.enumerated()
+            .sorted {
+                $0.element.share != $1.element.share
+                    ? $0.element.share > $1.element.share
+                    : $0.offset < $1.offset
+            }
+            .compactMap(\.element.recommendation)
             .reduce(into: [String]()) { unique, item in
                 // Several nodes often produce the same advice; say it once.
                 if !unique.contains(item) { unique.append(item) }

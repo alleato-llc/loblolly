@@ -48,11 +48,14 @@ public enum NodeKind: String, Sendable {
     /// itself, that stop being truncated.
     public var isBlocking: Bool {
         switch self {
-        case .sort, .hash, .hashAggregate, .aggregate, .materialize,
-             .setOp, .recursiveUnion, .windowAgg:
+        case .sort, .hash, .hashAggregate, .aggregate, .setOp:
             return true
         // Incremental sort and group aggregate emit per group, and merge joins
-        // stream, so a limit above them does propagate downward.
+        // stream, so a limit above them does propagate downward. So do three
+        // that sound as if they should not: Materialize stores rows as they are
+        // asked for, WindowAgg reads a partition at a time (or a row at a time,
+        // for the likes of row_number), and Recursive Union hands over each row
+        // as it is found.
         default:
             return false
         }

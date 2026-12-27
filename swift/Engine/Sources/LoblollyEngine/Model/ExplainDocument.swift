@@ -30,18 +30,29 @@ public struct ExplainDocument: Sendable, Hashable {
     /// Under-estimates remain meaningful -- a limit cannot cause those.
     public let truncatedByLimit: Set<Int>
 
-    /// Nodes running inside a `Gather` or `Gather Merge` subtree.
+    /// Nodes inside a `Gather` or `Gather Merge` subtree, and how many
+    /// processes ran it.
     ///
     /// This is what makes `Actual Loops` readable. Inside a parallel subtree,
-    /// loops counts the *processes* that ran the node -- 3 means two workers
-    /// plus the leader each ran it once -- and the reported row counts and
-    /// timings are per-process averages. Everywhere else, loops counts genuine
-    /// re-execution: once per outer row on a nested loop's inner side, or once
-    /// per recursion level under a `Recursive Union`.
+    /// loops usually counts the *processes* that ran the node -- 3 means two
+    /// workers plus the leader each ran it once -- and the reported row counts
+    /// and timings are per-process averages. Everywhere else, loops counts
+    /// genuine re-execution: once per outer row on a nested loop's inner side,
+    /// or once per recursion level under a `Recursive Union`.
     ///
-    /// The number looks identical in both cases, so without this set the UI
-    /// cannot tell "ran on 3 CPUs" from "ran 3 times".
-    public let parallelSubtreeNodeIDs: Set<Int>
+    /// The two combine: the inner side of a nested loop *under* a Gather is
+    /// re-executed in every process, and its loops are the sum. Hence a count
+    /// and not a set; see `loopsCountProcesses`.
+    public let processesByNode: [Int: Int]
+
+    public var parallelSubtreeNodeIDs: Set<Int> { Set(processesByNode.keys) }
+
+    /// Whether this node's loops are processes that ran it once each, as
+    /// opposed to repeated executions.
+    public func loopsCountProcesses(_ node: PlanNode) -> Bool {
+        guard let processes = processesByNode[node.id] else { return false }
+        return node.metrics.actualLoops <= Double(processes)
+    }
 
     /// Total work done across every node, in node-milliseconds.
     ///
@@ -127,7 +138,9 @@ public struct ExplainDocument: Sendable, Hashable {
     /// The value the canvas uses to size a node's visual weight: real time when
     /// we have it, estimated cost otherwise.
     public func impact(of node: PlanNode) -> Double {
-        hasActuals ? timeShare(of: node) : costShare(of: node)
+        // `totalWork` is zero for an ANALYZE run with TIMING off, which has
+        // rows but no times; cost is then the best weight there is.
+        hasActuals && totalWork > 0 ? timeShare(of: node) : costShare(of: node)
     }
 
     public var totalBuffers: BufferUsage { root.metrics.buffers }

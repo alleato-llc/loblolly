@@ -95,20 +95,20 @@ actor PostgresService {
     /// "operation couldn't be completed (error 1)", while everything that
     /// matters -- the server's message, detail and hint, or the underlying
     /// socket failure -- sits in fields that have to be read out explicitly.
-    private static func readable(_ error: Error, target: String) -> Error {
+    private static func readable(
+        _ error: Error,
+        target: String,
+        positionOffset: Int = 0
+    ) -> Error {
+        if let shifted = error as? ShiftedPostgresError {
+            return readable(shifted.underlying, target: target, positionOffset: shifted.offset)
+        }
         guard let psql = error as? PSQLError else { return error }
 
         // A server that answered and refused tells us exactly what was wrong.
-        if let info = psql.serverInfo {
-            var parts: [String] = []
-            if let severity = info[.severity] { parts.append(severity + ":") }
-            if let message = info[.message] { parts.append(message) }
-            if let detail = info[.detail] { parts.append("— " + detail) }
-            if let hint = info[.hint] { parts.append("Hint: " + hint) }
-            if let position = info[.position] { parts.append("(at character \(position))") }
-            if !parts.isEmpty {
-                return PostgresServiceError.server(parts.joined(separator: " "))
-            }
+        if let message = PostgresCellText.serverMessage(
+            for: psql, positionOffset: positionOffset) {
+            return PostgresServiceError.server(message)
         }
 
         // Otherwise we never got a usable answer: connection or auth level.
@@ -121,81 +121,21 @@ actor PostgresService {
         return PostgresServiceError.server(text)
     }
 
-    /// Reads a whole result set as strings.
+    /// Reads a whole result set as strings, with NULL as the empty string.
     ///
-    /// Values are pulled straight out of each cell's bytes rather than decoded
-    /// through `PostgresDecodable`, because `EXPLAIN (FORMAT JSON)` returns the
-    /// `json` type and the String decoder rejects that OID. Reading the raw
-    /// bytes works for every text-encoded type the app asks for.
+    /// Fine for the short answers it is used for and wrong for a grid a person
+    /// reads, which is what `PostgresReader` is for.
     private func textRows(
         _ connection: PostgresConnection,
         _ sql: String
     ) async throws -> [[String]] {
-        let rows = try await connection.query(
-            PostgresQuery(unsafeSQL: sql), logger: logger)
-
-        var output: [[String]] = []
-        for try await row in rows {
-            var values: [String] = []
-            for cell in row {
-                if var buffer = cell.bytes,
-                   let text = buffer.readString(length: buffer.readableBytes) {
-                    values.append(text)
-                } else {
-                    values.append("")
-                }
-            }
-            output.append(values)
-        }
-        return output
+        let result = try await PostgresReader(connection: connection, logger: logger)
+            .read(sql, limit: .max)
+        return result.rows.map { $0.map { $0 ?? "" } }
     }
-
-    /// The same, but keeping column names and telling NULL apart from `''`.
-    ///
-    /// `textRows` flattens both to an empty string, which is fine for the
-    /// single-cell answers it is used for and wrong for a grid a person reads.
-    /// Reading stops at `limit`; the sequence is streamed, so a table with a
-    /// million rows costs the first `limit` of them rather than all of them.
-    private func resultSet(
-        _ connection: PostgresConnection,
-        _ sql: String,
-        limit: Int
-    ) async throws -> QueryResult {
-        let started = ContinuousClock.now
-        let rows = try await connection.query(
-            PostgresQuery(unsafeSQL: sql), logger: logger)
-
-        var columns: [String] = []
-        var output: [[String?]] = []
-        var truncated = false
-
-        for try await row in rows {
-            if columns.isEmpty {
-                columns = row.map(\.columnName)
-            }
-            guard output.count < limit else {
-                truncated = true
-                break
-            }
-            output.append(row.map(PostgresCellText.text(from:)))
-        }
-
-        // `components` splits into whole seconds *and* a fractional remainder,
-        // so both terms are needed: attoseconds alone reports a 2.5s query as
-        // 500ms.
-        let elapsed = (ContinuousClock.now - started).components
-        let milliseconds = Double(elapsed.seconds) * 1_000
-            + Double(elapsed.attoseconds) / 1e15
-        return QueryResult(
-            columns: columns,
-            rows: output,
-            isTruncated: truncated,
-            duration: milliseconds)
-    }
-
 
     private func execute(_ connection: PostgresConnection, _ sql: String) async throws {
-        _ = try await textRows(connection, sql)
+        try await PostgresReader(connection: connection, logger: logger).run(sql)
     }
 
     // MARK: - Public API
@@ -266,8 +206,18 @@ actor PostgresService {
                     try await execute(connection, "SET LOCAL search_path = \(path)")
                 }
 
-                let rows = try await textRows(
-                    connection, "EXPLAIN (\(options.clause)) \(statement)")
+                let prefix = "EXPLAIN (\(options.clause)) "
+                let rows: [[String]]
+                do {
+                    rows = try await textRows(connection, prefix + statement)
+                } catch {
+                    // Report positions in the text as typed, which may itself
+                    // have started with an EXPLAIN that was taken off.
+                    let typed = sql.range(of: statement)
+                        .map { sql.distance(from: sql.startIndex, to: $0.lowerBound) } ?? 0
+                    throw ShiftedPostgresError(
+                        underlying: error, offset: prefix.count - typed)
+                }
 
                 // FORMAT JSON returns the whole document in a single cell, but
                 // join defensively in case that ever changes.
@@ -278,7 +228,10 @@ actor PostgresService {
                 // transaction that is about to be rolled back.
                 var result: QueryResult?
                 if let rowLimit {
-                    result = try await resultSet(connection, statement, limit: rowLimit)
+                    let reader = PostgresReader(connection: connection, logger: logger)
+                    result = SQLInspector.supportsCursor(statement)
+                        ? try await reader.readThroughCursor(statement, limit: rowLimit)
+                        : try await reader.read(statement, limit: rowLimit)
                 }
 
                 try await execute(connection, "ROLLBACK")
@@ -325,16 +278,5 @@ actor PostgresService {
                     rows: Int(row[4]) ?? 0)
             }
         }
-    }
-}
-
-private extension String {
-    /// Removes trailing `;` and whitespace, which `EXPLAIN` will not accept.
-    func trimmingTrailingSemicolons() -> String {
-        var result = self
-        while let last = result.last, last == ";" || last.isWhitespace {
-            result.removeLast()
-        }
-        return result
     }
 }

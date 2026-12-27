@@ -63,10 +63,11 @@ struct NodeKindTests {
         }
         // Blocking decides how far a LIMIT reaches; getting it wrong
         // resurrects the estimate-suppression bug.
-        for kind: NodeKind in [.sort, .hash, .hashAggregate, .aggregate, .materialize] {
+        for kind: NodeKind in [.sort, .hash, .hashAggregate, .aggregate, .setOp] {
             #expect(kind.isBlocking, "\(kind) should block")
         }
-        for kind: NodeKind in [.limit, .gather, .nestedLoop, .seqScan, .incrementalSort] {
+        for kind: NodeKind in [.limit, .gather, .nestedLoop, .seqScan, .incrementalSort,
+                               .materialize, .windowAgg, .recursiveUnion] {
             #expect(!kind.isBlocking, "\(kind) should not block")
         }
     }

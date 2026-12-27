@@ -5,8 +5,8 @@ public struct PlanNode: Identifiable, Sendable, Hashable {
     public let id: Int
     public let nodeType: String
     public let kind: NodeKind
-    public let metrics: NodeMetrics
-    public let children: [PlanNode]
+    public internal(set) var metrics: NodeMetrics
+    public internal(set) var children: [PlanNode]
 
     /// The node's original JSON object, minus the recursive `Plans` key.
     public let raw: [String: JSONValue]
@@ -144,5 +144,17 @@ extension PlanNode {
         children.filter {
             $0.parentRelationship != "InitPlan" && $0.parentRelationship != "SubPlan"
         }
+    }
+}
+
+extension PlanNode {
+    /// `e` for an alias like `e_12`, which is how Postgres names the partitions
+    /// of `events e`. Nil when the alias has no such suffix.
+    var partitionAliasBase: String? {
+        guard let alias, let cut = alias.lastIndex(of: "_") else { return nil }
+        let suffix = alias[alias.index(after: cut)...]
+        guard cut > alias.startIndex, !suffix.isEmpty, suffix.allSatisfy(\.isNumber)
+        else { return nil }
+        return String(alias[..<cut])
     }
 }

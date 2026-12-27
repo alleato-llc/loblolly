@@ -86,7 +86,7 @@ public enum JSONOutline {
 
         case .string(let text):
             return leaf(path, key, .string, text, depth)
-        case .number:
+        case .number, .integer:
             // `stringValue` already drops the `.0` from whole numbers, which
             // matters here: `"Actual Loops": 3.0` is not what the server said.
             return leaf(path, key, .number, value.stringValue ?? "0", depth)
@@ -201,7 +201,7 @@ public enum JSONOutline {
         // Array elements are keyed by index for identity, but an index is not
         // a JSON key: emitting it would produce `[ "0": … ]`, which does not
         // parse.
-        let label = labelled ? (node.key.map { "\"\($0)\": " } ?? "") : ""
+        let label = labelled ? (node.key.map { "\(quoted($0)): " } ?? "") : ""
 
         switch node.kind {
         case .object, .array:
@@ -221,9 +221,18 @@ public enum JSONOutline {
             lines.append("\(pad)\(close)")
 
         case .string:
-            lines.append("\(pad)\(label)\"\(node.value ?? "")\"")
+            lines.append("\(pad)\(label)\(quoted(node.value ?? ""))")
         case .number, .boolean, .null:
             lines.append("\(pad)\(label)\(node.value ?? "null")")
         }
+    }
+
+    /// A JSON string literal. Filters routinely contain quoted identifiers, and
+    /// output lists contain newlines.
+    private static func quoted(_ text: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard let data = try? encoder.encode(text) else { return "\"\"" }
+        return String(decoding: data, as: UTF8.self)
     }
 }

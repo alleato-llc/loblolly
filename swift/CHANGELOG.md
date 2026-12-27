@@ -108,6 +108,28 @@
 
 ### Fixed
 
+- **An audit against the live database**, recorded finding by finding in
+  [AUDIT.md](AUDIT.md). What changed for anyone using the app:
+  - **The console could commit writes it showed as uncommitted**: after a failed
+    `COMMIT`, a dropped connection or a change of server, and for
+    `SELECT … INTO`. It now asks the server for the transaction's state instead
+    of inferring it, and never reconnects silently into a transaction.
+  - `VACUUM` and `CREATE INDEX CONCURRENTLY` work in Transaction mode, and
+    `SET`, `SHOW` and plain `EXPLAIN` no longer open a transaction.
+  - Result cells of every type read as `psql` prints them. `jsonb`, arrays,
+    intervals and addresses were raw bytes; large and special numerics, BC and
+    infinite dates, and fractional seconds were wrong.
+  - Rows are read through a cursor, so the row limit stops the server too.
+  - CTE and subquery time is no longer counted twice, which had made cheap CTE
+    scans look like the hotspot.
+  - Rules compare total rows rather than per-loop averages, and no longer report
+    nodes that never ran, exact bitmaps, or one spill twice.
+  - The suggested `work_mem` allows for in-memory overhead.
+  - Turning off COSTS or TIMING takes effect.
+  - Smaller fixes to explanations, formatting, the View menu and query links.
+- Findings of equal severity are ordered by share of work, "Highest-value
+  changes" by share, and partitions are grouped. A hotspot alone no longer makes
+  a plan "seriously inefficient".
 - Result cells were decoded by reading their raw bytes as text, which is right
   for `EXPLAIN (FORMAT JSON)` — `json` has no binary wire format — and wrong for
   everything else. PostgresNIO requests binary wherever a type supports it, so

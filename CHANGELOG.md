@@ -8,6 +8,10 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Added
 
+- Seven captured plans in `fixtures/plans/`: a CTE, a scalar InitPlan, a
+  sequential scan re-run per row, nodes that never executed, a `BitmapAnd`, a
+  filter across partitions, and a nested loop under a `Gather`. Each is a shape
+  the Swift implementation got wrong and a port could too.
 - `site/` — the landing page, modelled on the sibling `soroban` project's:
   the same layout, theme-before-paint handling and feature-card pattern, with
   the palette taken verbatim from `themes/loblolly-*.json` so the site is the
@@ -26,6 +30,12 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Changed
 
+- `docs/ARCHITECTURE.md` corrected after an audit of the Swift implementation
+  (`swift/AUDIT.md`). It listed `Materialize`, `WindowAgg` and `RecursiveUnion`
+  as stopping a `LIMIT`; they stream. `lossyBitmap` and `filterDiscard` were
+  described wrongly. New: where an InitPlan's time is counted, which figures are
+  totals, how findings are ranked, asking the server for transaction state, and
+  reading rows through a cursor.
 - Committed scripts are Python, not shell. Recorded in `CLAUDE.md`.
 - `docs/ARCHITECTURE.md` gained the traps that appear once a port goes past the
   plan itself: showing the statement's rows costs a second execution and must

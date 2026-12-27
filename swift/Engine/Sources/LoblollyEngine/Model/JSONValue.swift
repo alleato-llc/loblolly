@@ -11,6 +11,10 @@ public enum JSONValue: Sendable, Hashable {
     case null
     case bool(Bool)
     case number(Double)
+    /// A whole number too large for `Double` to hold exactly. Smaller ones are
+    /// `.number`; this exists because `Query Identifier` is a full 64-bit hash
+    /// and rounding it produces a different identifier.
+    case integer(Int64)
     case string(String)
     case array([JSONValue])
     case object([String: JSONValue])
@@ -24,7 +28,13 @@ extension JSONValue: Codable {
         } else if let value = try? container.decode(Bool.self) {
             self = .bool(value)
         } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
+            // Past 2^53 a Double skips integers, so read those again exactly.
+            if abs(value) >= 9_007_199_254_740_992,
+               let exact = try? container.decode(Int64.self) {
+                self = .integer(exact)
+            } else {
+                self = .number(value)
+            }
         } else if let value = try? container.decode(String.self) {
             self = .string(value)
         } else if let value = try? container.decode([JSONValue].self) {
@@ -43,6 +53,7 @@ extension JSONValue: Codable {
         case .null:                try container.encodeNil()
         case .bool(let value):     try container.encode(value)
         case .number(let value):   try container.encode(value)
+        case .integer(let value):  try container.encode(value)
         case .string(let value):   try container.encode(value)
         case .array(let value):    try container.encode(value)
         case .object(let value):   try container.encode(value)
@@ -56,6 +67,7 @@ extension JSONValue {
     public var doubleValue: Double? {
         switch self {
         case .number(let value): return value
+        case .integer(let value): return Double(value)
         // Postgres emits a few numeric-looking fields as strings depending on
         // the release, so accept those too rather than losing the metric.
         case .string(let value): return Double(value)
@@ -65,17 +77,19 @@ extension JSONValue {
     }
 
     public var intValue: Int? {
-        guard let double = doubleValue, double.isFinite else { return nil }
-        return Int(double.rounded())
+        if case .integer(let value) = self { return Int(value) }
+        // `exactly` because converting an out-of-range Double traps, and the
+        // input is whatever somebody pasted.
+        guard let double = doubleValue else { return nil }
+        return Int(exactly: double.rounded())
     }
 
     public var stringValue: String? {
         switch self {
         case .string(let value): return value
         case .number(let value):
-            return value == value.rounded()
-                ? String(Int(value))
-                : String(value)
+            return Int(exactly: value).map(String.init) ?? String(value)
+        case .integer(let value): return String(value)
         case .bool(let value):   return value ? "true" : "false"
         default:                 return nil
         }
@@ -85,6 +99,7 @@ extension JSONValue {
         switch self {
         case .bool(let value):   return value
         case .number(let value): return value != 0
+        case .integer(let value): return value != 0
         case .string(let value):
             switch value.lowercased() {
             case "true", "t", "yes", "on", "1":  return true

@@ -55,14 +55,42 @@ public enum NodeGuide {
             base = NodeExplanation(
                 kind: base.kind,
                 title: "\(joinType) \(base.title)",
-                whatItIs: base.whatItIs + " This is a \(joinType.lowercased()) join, so "
-                    + "rows from the \(joinType.lowercased() == "left" ? "left" : "outer") "
-                    + "side survive even with no match on the other side.",
+                whatItIs: base.whatItIs + " " + meaning(ofJoinType: joinType),
                 whyChosen: base.whyChosen,
                 whatToWatch: base.whatToWatch)
         }
 
         return base
+    }
+
+    /// What a join type does to unmatched rows. The first input is the upper of
+    /// the two in EXPLAIN's text output, and the left one on the canvas.
+    private static func meaning(ofJoinType type: String) -> String {
+        switch type {
+        case "Left":
+            return "As a left join, it keeps rows from its first input even when "
+                + "nothing in the second matches."
+        case "Right":
+            return "As a right join, it keeps rows from its second input even when "
+                + "nothing in the first matches. Postgres often turns a LEFT JOIN "
+                + "around like this to build the smaller side."
+        case "Full":
+            return "As a full join, it keeps unmatched rows from both inputs."
+        case "Semi":
+            return "As a semi join, it emits each row of its first input at most once, "
+                + "if anything in the second matches. This is how EXISTS and IN run."
+        case "Anti":
+            return "As an anti join, it emits only the rows of its first input that "
+                + "match nothing in the second. This is how NOT EXISTS runs."
+        case "Right Semi":
+            return "As a right semi join, it emits each row of its second input at most "
+                + "once, if anything in the first matches."
+        case "Right Anti":
+            return "As a right anti join, it emits only the rows of its second input "
+                + "that match nothing in the first."
+        default:
+            return "Its join type is \(type)."
+        }
     }
 
     /// Every node type, for the glossary. Sorted by display name.

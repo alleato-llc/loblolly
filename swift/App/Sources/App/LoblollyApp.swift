@@ -89,19 +89,6 @@ struct LoblollyApp: App {
                     .disabled(layout.isDefaultLayout)
             }
 
-            CommandMenu("View") {
-                maximiseButton(.query)
-                maximiseButton(.breakdown)
-                maximiseButton(.canvas)
-                maximiseButton(.inspector)
-                maximiseButton(.output)
-
-                Divider()
-
-                Button("Reset Layout") { layout.restoreDefaultLayout() }
-                    .disabled(layout.isDefaultLayout)
-            }
-
             CommandGroup(replacing: .help) {
                 Button("Node Type Glossary") {
                     NotificationCenter.default.post(name: .showGlossary, object: nil)

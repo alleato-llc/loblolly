@@ -1,4 +1,5 @@
 import SwiftUI
+import LoblollyEngine
 
 /// How running a query is offered, and whether its rows are collected.
 struct RunSettingsView: View {

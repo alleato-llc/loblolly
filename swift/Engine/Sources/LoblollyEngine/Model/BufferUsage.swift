@@ -14,14 +14,15 @@ public struct BufferUsage: Sendable, Hashable {
     public var tempWritten = 0
 
     public var isEmpty: Bool {
-        sharedHit == 0 && sharedRead == 0 && localHit == 0 && localRead == 0
-            && tempRead == 0 && tempWritten == 0
+        self == BufferUsage()
     }
 
     /// Blocks that had to come from outside shared buffers.
     public var totalRead: Int { sharedRead + localRead }
 
-    /// Temp blocks indicate a spill to disk regardless of which node spilled.
+    /// Temp block traffic in both directions. A spill writes its data and reads
+    /// it back, so this is about twice the size of what spilled; `tempWritten`
+    /// is that size.
     public var totalTemp: Int { tempRead + tempWritten }
 
     public var cacheHitRatio: Double? {

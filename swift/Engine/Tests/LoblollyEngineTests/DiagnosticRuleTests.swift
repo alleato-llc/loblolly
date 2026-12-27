@@ -116,6 +116,7 @@ struct DiagnosticRuleTests {
               "Startup Cost": 0, "Total Cost": 100, "Plan Rows": 1000, "Plan Width": 8,
               "Actual Startup Time": 0, "Actual Total Time": 50,
               "Actual Rows": 1000, "Actual Loops": 1,
+              "Exact Heap Blocks": 500, "Lossy Heap Blocks": 4000,
               "Rows Removed by Index Recheck": 250000}}]
             """
         let found = try expectFires(.lossyBitmap, in: try findings(json))

@@ -68,15 +68,16 @@ public enum ExplainParser {
         }
 
         var counter = 0
-        let root = buildNode(from: planObject, depth: 0, counter: &counter)
+        let root = PlanAttribution.apply(
+            to: buildNode(from: planObject, depth: 0, counter: &counter))
         let allNodes = root.flattened
         let totalWork = allNodes.compactMap(\.metrics.exclusiveTime).reduce(0, +)
 
         var truncated: Set<Int> = []
         markTruncatedByLimit(root, isBelowLimit: false, into: &truncated)
 
-        var parallel: Set<Int> = []
-        markParallelSubtree(root, isBelowGather: false, into: &parallel)
+        var parallel: [Int: Int] = [:]
+        markParallelSubtree(root, processes: nil, into: &parallel)
 
         let triggers: [TriggerReport] = (object["Triggers"]?.arrayValue ?? [])
             .compactMap { entry in
@@ -109,7 +110,7 @@ public enum ExplainParser {
             queryText: query ?? object[PlanArchive.queryTextKey]?.stringValue,
             allNodes: allNodes,
             truncatedByLimit: truncated,
-            parallelSubtreeNodeIDs: parallel,
+            processesByNode: parallel,
             totalWork: totalWork)
     }
 
@@ -128,25 +129,45 @@ public enum ExplainParser {
         // below one runs to completion and its estimates are fair game.
         let childrenAreTruncated =
             (isBelowLimit || node.kind == .limit) && !node.kind.isBlocking
-        for child in node.children {
+        for child in node.children where !child.isInitPlan {
             markTruncatedByLimit(child, isBelowLimit: childrenAreTruncated, into: &truncated)
+        }
+        // An InitPlan is not fed through the node it is printed under. A scalar
+        // one runs to its own end whatever is above. A CTE is pulled by the
+        // scans that read it, so it stops early only if every one of them does.
+        for plan in node.children where plan.isInitPlan {
+            let readers = plan.definedCTEName.map { name in
+                node.flattened.filter { $0.kind == .cteScan && $0.cteName == name }
+            } ?? []
+            let stopsEarly = !readers.isEmpty
+                && readers.allSatisfy { truncated.contains($0.id) }
+            markTruncatedByLimit(plan, isBelowLimit: stopsEarly, into: &truncated)
         }
     }
 
-    /// Records every node below a `Gather` or `Gather Merge`.
+    /// Records every node below a `Gather` or `Gather Merge`, with how many
+    /// processes ran that subtree.
     ///
     /// The gather node itself is excluded: it runs in the leader and collects
     /// results, so its own loop count is ordinary.
     private static func markParallelSubtree(
         _ node: PlanNode,
-        isBelowGather: Bool,
-        into parallel: inout Set<Int>
+        processes: Int?,
+        into parallel: inout [Int: Int]
     ) {
-        if isBelowGather { parallel.insert(node.id) }
-        let childrenAreParallel =
-            isBelowGather || node.kind == .gather || node.kind == .gatherMerge
+        if let processes { parallel[node.id] = processes }
+        let isGather = node.kind == .gather || node.kind == .gatherMerge
         for child in node.children {
-            markParallelSubtree(child, isBelowGather: childrenAreParallel, into: &parallel)
+            // An InitPlan of a Gather runs in the leader, before the workers.
+            var below = processes
+            if isGather, processes == nil, !child.isInitPlan {
+                // Each process runs the Gather's child once per run of the
+                // Gather, so its loops count them -- including whether the
+                // leader took part.
+                below = max(1, Int(child.metrics.actualLoops
+                    / max(1, node.metrics.actualLoops)))
+            }
+            markParallelSubtree(child, processes: below, into: &parallel)
         }
     }
 
@@ -182,7 +203,7 @@ public enum ExplainParser {
             }
         }
 
-        let metrics = buildMetrics(from: object, children: children)
+        let metrics = buildMetrics(from: object, nodeType: nodeType, children: children)
 
         return PlanNode(
             id: id,
@@ -207,6 +228,7 @@ public enum ExplainParser {
 
     private static func buildMetrics(
         from object: [String: JSONValue],
+        nodeType: String,
         children: [PlanNode]
     ) -> NodeMetrics {
         var metrics = NodeMetrics()
@@ -232,8 +254,9 @@ public enum ExplainParser {
 
         // Exclusive time is what makes a plan readable: it attributes cost to
         // the node that actually incurred it rather than to its ancestors.
-        // InitPlan/SubPlan children can make this go slightly negative, so
-        // clamp rather than show a nonsense number.
+        // SubPlan children can make this go slightly negative, so clamp rather
+        // than show a nonsense number. InitPlans need the whole tree to place
+        // and are settled afterwards by `PlanAttribution`.
         if let inclusive = metrics.inclusiveTime {
             let childTime = children.reduce(0.0) { $0 + ($1.metrics.inclusiveTime ?? 0) }
             metrics.exclusiveTime = max(0, inclusive - childTime)
@@ -245,8 +268,10 @@ public enum ExplainParser {
         let childBuffers = children.reduce(BufferUsage()) { $0 + $1.metrics.buffers }
         metrics.exclusiveBuffers = metrics.buffers - childBuffers
 
-        metrics.ioReadTime = object["I/O Read Time"]?.doubleValue
-            ?? object["Shared I/O Read Time"]?.doubleValue
+        // One key before Postgres 17, split by buffer type since.
+        let readTimes = ["I/O Read Time", "Shared I/O Read Time", "Local I/O Read Time"]
+            .compactMap { object[$0]?.doubleValue }
+        metrics.ioReadTime = readTimes.isEmpty ? nil : readTimes.reduce(0, +)
         metrics.ioWriteTime = object["I/O Write Time"]?.doubleValue
             ?? object["Shared I/O Write Time"]?.doubleValue
 
@@ -270,7 +295,14 @@ public enum ExplainParser {
 
         // Compare like with like: both Plan Rows and Actual Rows are
         // per-iteration figures, so neither is scaled by loops here.
-        if let actual = metrics.actualRows {
+        //
+        // Three cases have no comparison to make. A node that never ran reports
+        // 0 rows because nothing asked it for any. BitmapAnd and BitmapOr
+        // produce a bitmap, not rows, and always report 0. And with COSTS off
+        // there is no estimate.
+        let isRowless = nodeType == "BitmapAnd" || nodeType == "BitmapOr"
+        if let actual = metrics.actualRows, metrics.wasExecuted, !isRowless,
+           object["Plan Rows"] != nil {
             let estimated = max(metrics.planRows, 1)
             let observed = max(actual, 1)
             metrics.estimateWasLow = observed > estimated

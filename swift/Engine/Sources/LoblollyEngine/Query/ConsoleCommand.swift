@@ -40,7 +40,9 @@ public enum ConsoleParser {
         var parts = trimmed.dropFirst().split(
             separator: " ", omittingEmptySubsequences: true)
         let name = parts.isEmpty ? "" : String(parts.removeFirst())
-        let argument = parts.joined(separator: " ")
+        // psql ignores a trailing semicolon on a backslash command.
+        let argument = String(parts.joined(separator: " ")
+            .reversed().drop { $0 == ";" || $0 == " " }.reversed())
 
         switch name {
         case "?", "h", "help":
@@ -161,7 +163,9 @@ public enum ConsoleParser {
             ? ""
             : """
               AND (i.relname LIKE \(literal(like(pattern)))
-                   OR t.relname LIKE \(literal(like(pattern))))
+                   OR t.relname LIKE \(literal(like(pattern)))
+                   OR (n.nspname || '.' || i.relname) LIKE \(literal(like(pattern)))
+                   OR (n.nspname || '.' || t.relname) LIKE \(literal(like(pattern))))
               """
         return """
             SELECT n.nspname AS schema,
@@ -205,8 +209,20 @@ public enum ConsoleParser {
             """
     }
 
-    /// psql treats a bare word as a prefix match; so does this.
+    /// Turns a typed pattern into a `LIKE` pattern.
+    ///
+    /// `*` and `?` are psql's wildcards. `%` is accepted too, since that is what
+    /// SQL taught everybody. An underscore is a letter like any other here --
+    /// `order_items` is a name, not a pattern. With no wildcard this matches as
+    /// a prefix, which is looser than psql's exact match and more use when you
+    /// cannot remember the rest of the name.
     private static func like(_ pattern: String) -> String {
-        pattern.contains("%") ? pattern : pattern + "%"
+        let hasWildcard = pattern.contains { "%*?".contains($0) }
+        let escaped = pattern
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "_", with: "\\_")
+            .replacingOccurrences(of: "*", with: "%")
+            .replacingOccurrences(of: "?", with: "_")
+        return hasWildcard ? escaped : escaped + "%"
     }
 }

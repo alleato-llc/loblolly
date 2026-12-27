@@ -117,9 +117,17 @@ public enum SQLTokenizer {
             }
 
             // --- single-quoted string, '' escapes the quote ---
-            if scalar == "'" {
-                i += 1
+            // An E prefix also makes backslash an escape, so `E'it\'s'` is one
+            // string rather than a string followed by loose text.
+            let isEscapeString = (scalar == "E" || scalar == "e")
+                && i + 1 < scalars.count && scalars[i + 1] == "'"
+            if scalar == "'" || isEscapeString {
+                i += isEscapeString ? 2 : 1
                 while i < scalars.count {
+                    if isEscapeString, scalars[i] == "\\" {
+                        i = min(i + 2, scalars.count)
+                        continue
+                    }
                     if scalars[i] == "'" {
                         if i + 1 < scalars.count, scalars[i + 1] == "'" { i += 2; continue }
                         i += 1

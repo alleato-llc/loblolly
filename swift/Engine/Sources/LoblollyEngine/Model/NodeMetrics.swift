@@ -29,7 +29,10 @@ public struct NodeMetrics: Sendable, Hashable {
 
     public var buffers = BufferUsage()
     public var exclusiveBuffers = BufferUsage()
+    /// Time blocked on reads, including beneath this node, as reported.
     public var ioReadTime: Double?
+    /// The part of `ioReadTime` that is this node's own.
+    public var exclusiveIOReadTime: Double?
     public var ioWriteTime: Double?
 
     public var workersPlanned: Int?
@@ -50,7 +53,8 @@ public struct NodeMetrics: Sendable, Hashable {
     public var peakMemoryUsageKB: Double?
 
     /// How far the planner's row estimate was from reality, always >= 1.
-    /// `nil` when the plan was not run with ANALYZE.
+    /// `nil` when there is nothing to compare: no ANALYZE, COSTS off, a node
+    /// that never ran, or one Postgres does not count rows for.
     public var estimationFactor: Double?
     /// True when the planner predicted *fewer* rows than actually appeared.
     /// Underestimates are the dangerous direction: they lead to nested loops
@@ -58,4 +62,16 @@ public struct NodeMetrics: Sendable, Hashable {
     public var estimateWasLow: Bool = false
 
     public var hasTiming: Bool { inclusiveTime != nil }
+
+    /// Whether the executor ever reached this node.
+    public var wasExecuted: Bool { actualLoops > 0 }
+
+    /// Scales a per-iteration count up to every iteration.
+    ///
+    /// Most of EXPLAIN's row counts are averages over loops, and thresholds and
+    /// prose about how much was read need the total. `Heap Fetches` and buffer
+    /// counts are already totals and must not go through this.
+    public func acrossLoops(_ perLoop: Double?) -> Double? {
+        perLoop.map { $0 * actualLoops }
+    }
 }

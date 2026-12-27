@@ -338,7 +338,7 @@ inspector being read against the wrong text.
 ## Development
 
 ```bash
-cd Engine && swift test          # the analysis suite: 196 tests, ~0.2s
+cd Engine && swift test          # the analysis suite: 233 tests, ~0.2s
 cd .. && xcodebuild -project Loblolly.xcodeproj -scheme Loblolly build
 ./scripts/check_layering.py
 ./scripts/check_file_shape.py
@@ -419,12 +419,12 @@ swift/
     Sources/LoblollyEngine/
       Model/      JSON decoding, plan tree, per-node metrics, formatting,
                   palettes and their derived roles, plan archiving,
-                  the JSON outline
+                  the JSON outline, binary cell decoding
       Analysis/   diagnostic rules, metric and node vocabularies,
                   prose summary, breakdown rows
       Layout/     tidy-tree geometry
       Query/      SQL lexer, plan↔query linking, statement and transaction
-                  classification, console command parsing
+                  classification, console command parsing and transaction state
     Tests/LoblollyEngineTests/  fixtures resolved from the repo root
 
   App/Sources/
@@ -463,7 +463,10 @@ database), `../docs/` (what a port would have to match). The app bundles
   regress?" are the questions a diff feature should answer, and the app cannot
   yet. It needs run history and node matching across two trees.
 - The breakdown pane has no collapsible subtrees, so a very large plan is a long
-  list. Fine at the ≤18 nodes these fixtures produce.
+  list. Fine at the ≤21 nodes these fixtures produce.
+- **A `SELECT` that calls a function which writes counts as a read.** Nothing in
+  the text says otherwise, so in Transaction mode the console does not open a
+  transaction for it and its effects are permanent. Type `BEGIN` first.
 - **The console is SQL, not a shell.** `\dt`, `\d` and friends are there, but
   there is no `psql` process and no shell commands: the app is sandboxed, and a
   sandboxed child cannot read your files or run Homebrew binaries. A real

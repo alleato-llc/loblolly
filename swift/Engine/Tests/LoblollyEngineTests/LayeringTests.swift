@@ -24,13 +24,16 @@ struct LayeringTests {
     func badgeAgreesWithFindings(name: String) throws {
         let document = try Fixtures.document(name)
         let findings = DiagnosticEngine.analyze(document)
-        let flagged = Set(
-            findings.filter { $0.rule == .rowMisestimate }.compactMap(\.nodeID))
+            .filter { $0.rule == .rowMisestimate }
 
         for node in document.allNodes {
-            let badges = document.estimateSeverity(for: node) != nil
-            #expect(badges == flagged.contains(node.id),
-                    "\(node.title): badge=\(badges) finding=\(flagged.contains(node.id))")
+            let badge = document.estimateSeverity(for: node)
+            let finding = findings.first { $0.affectedNodeIDs.contains(node.id) }
+            #expect((badge == nil) == (finding == nil), "\(node.title)")
+            // Findings merged across partitions carry the worst one's severity.
+            if finding?.affectedNodeIDs.count == 1 {
+                #expect(badge == finding?.severity, "\(node.title)")
+            }
         }
     }
 
@@ -42,7 +45,11 @@ struct LayeringTests {
             guard let severity = document.estimateSeverity(for: node),
                   let factor = node.metrics.estimationFactor else { continue }
             #expect(factor >= ExplainDocument.misestimateFactor)
-            if factor >= ExplainDocument.severeMisestimateFactor {
+            if !node.metrics.estimateWasLow {
+                #expect(severity == .moderate, "an overestimate is the mild direction")
+            } else if factor >= ExplainDocument.extremeMisestimateFactor {
+                #expect(severity == .critical)
+            } else if factor >= ExplainDocument.severeMisestimateFactor {
                 #expect(severity == .high)
             } else {
                 #expect(severity == .moderate)

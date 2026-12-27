@@ -71,6 +71,12 @@ public struct Diagnostic: Identifiable, Sendable, Hashable {
     public let nodeID: Int?
     /// A single headline number, shown as a badge (`60x`, `68%`, `12 MB`).
     public let metric: String?
+    /// How much of the plan's work this finding is about, 0...1. Decides the
+    /// order among findings of equal severity.
+    public var share: Double = 0
+    /// Every node the finding covers. More than `nodeID` only when the same
+    /// thing was found on several partitions of one table.
+    public var affectedNodeIDs: [Int] = []
 
     public var id: String { "\(rule.rawValue)#\(nodeID.map(String.init) ?? "plan")" }
 }

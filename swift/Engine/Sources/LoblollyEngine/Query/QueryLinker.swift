@@ -191,6 +191,9 @@ public struct QueryLinkIndex: Sendable {
         if let relation = node.relationName, relation != node.alias {
             candidates.append(relation)
         }
+        // The partitions of `events e` are scanned as `e_1`, `e_2`: neither that
+        // nor the partition's own name appears in the query.
+        if let base = node.partitionAliasBase { candidates.append(base) }
         if let cte = node.cteName { candidates.append(cte) }
         if let function = node.functionName {
             candidates.append(function)

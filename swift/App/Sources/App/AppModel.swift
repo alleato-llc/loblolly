@@ -145,7 +145,7 @@ final class AppModel {
     /// Whether running this statement would modify data if it were not rolled
     /// back. Surfaced in the UI so the safety net is visible, not implicit.
     var statementIsMutating: Bool {
-        SQLInspector.classify(queryText).isMutating
+        SQLInspector.classifyForAnalysis(queryText).isMutating
     }
 
     /// Runs the query.
@@ -318,9 +318,10 @@ final class AppModel {
         var byNode: [Int: [Diagnostic]] = [:]
         var severities: [Int: Severity] = [:]
         for finding in findings {
-            guard let nodeID = finding.nodeID else { continue }
-            byNode[nodeID, default: []].append(finding)
-            severities[nodeID] = max(severities[nodeID] ?? .info, finding.severity)
+            for nodeID in finding.affectedNodeIDs {
+                byNode[nodeID, default: []].append(finding)
+                severities[nodeID] = max(severities[nodeID] ?? .info, finding.severity)
+            }
         }
         findingsByNode = byNode
         severityByNode = severities

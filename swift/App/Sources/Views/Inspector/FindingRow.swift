@@ -9,7 +9,7 @@ struct FindingRow: View {
     @State private var isExpanded = false
 
     private var isLinkedToSelection: Bool {
-        finding.nodeID != nil && finding.nodeID == model.selectedNodeID
+        model.selectedNodeID.map(finding.affectedNodeIDs.contains) ?? false
     }
 
     var body: some View {

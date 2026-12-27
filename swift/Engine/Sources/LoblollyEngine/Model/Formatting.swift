@@ -13,11 +13,13 @@ public enum Fmt {
         switch magnitude {
         case 0..<1 where magnitude > 0:
             return String(format: "%.2f", value)
-        case 0..<1_000:
+        // The boundaries sit where rounding would otherwise carry into the next
+        // unit and print "1000k".
+        case 0..<999.5:
             return String(Int(value.rounded()))
-        case 1_000..<1_000_000:
+        case 999.5..<999_500:
             return trim(value / 1_000) + "k"
-        case 1_000_000..<1_000_000_000:
+        case 999_500..<999_500_000:
             return trim(value / 1_000_000) + "M"
         default:
             return trim(value / 1_000_000_000) + "B"
@@ -28,18 +30,20 @@ public enum Fmt {
     public static func duration(_ milliseconds: Double?) -> String {
         guard let milliseconds, milliseconds.isFinite else { return "—" }
         if milliseconds < 0.001 { return "0 ms" }
-        if milliseconds < 1 {
+        if milliseconds < 0.9995 {
             return trim(milliseconds * 1_000) + " µs"
         }
-        if milliseconds < 1_000 {
+        if milliseconds < 999.5 {
             return trim(milliseconds) + " ms"
         }
-        if milliseconds < 60_000 {
+        if milliseconds < 59_950 {
             return trim(milliseconds / 1_000) + " s"
         }
-        let minutes = Int(milliseconds / 60_000)
-        let seconds = (milliseconds - Double(minutes) * 60_000) / 1_000
-        return "\(minutes)m \(trim(seconds))s"
+        // Round to the tenth shown before splitting, so 1m 59.99s becomes 2m 0s
+        // and not 1m 60s.
+        let tenths = (milliseconds / 100).rounded()
+        let minutes = (tenths / 600).rounded(.down)
+        return "\(Int(minutes))m \(trim((tenths - minutes * 600) / 10))s"
     }
 
     /// Postgres reports block counts; 8kB per block is the near-universal default.
@@ -51,7 +55,7 @@ public enum Fmt {
         let units = ["B", "kB", "MB", "GB", "TB"]
         var remaining = value
         var index = 0
-        while remaining >= 1_024, index < units.count - 1 {
+        while remaining >= 1_023.5, index < units.count - 1 {
             remaining /= 1_024
             index += 1
         }

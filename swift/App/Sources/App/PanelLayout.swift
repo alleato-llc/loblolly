@@ -116,8 +116,11 @@ final class PanelLayout {
 
     /// Swaps `panel` with whatever is in the middle, or back again if it is
     /// already there.
-    func toggleMaximised(_ panel: Panel) {
+    func toggleMaximised(_ requested: Panel) {
         let middle = primary
+        // Restoring the panel in the middle is the same swap, applied to
+        // whatever it displaced.
+        let panel = requested == middle ? self.panel(in: requested.home) : requested
         guard panel != middle else { return }
 
         let home = slot(of: panel)

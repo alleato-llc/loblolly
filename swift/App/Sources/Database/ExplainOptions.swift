@@ -18,10 +18,12 @@ struct ExplainOptions: Codable, Sendable, Hashable {
         var parts: [String] = []
         if analyze  { parts.append("ANALYZE")  }
         if verbose  { parts.append("VERBOSE")  }
-        if costs    { parts.append("COSTS")    }
+        // Postgres turns COSTS and TIMING on by itself, so leaving them out of
+        // the list does not turn them off.
+        if !costs   { parts.append("COSTS OFF") }
         if buffers  { parts.append("BUFFERS")  }
         // TIMING and WAL are only meaningful alongside ANALYZE.
-        if analyze, timing { parts.append("TIMING") }
+        if analyze, !timing { parts.append("TIMING OFF") }
         if analyze, wal    { parts.append("WAL")    }
         if settings { parts.append("SETTINGS") }
         parts.append("FORMAT JSON")
