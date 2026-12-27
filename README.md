@@ -65,3 +65,7 @@ See [`swift/README.md`](swift/README.md).
 
 Repo-wide rules are in [`CLAUDE.md`](CLAUDE.md); rules specific to an
 implementation live with it, in `swift/CLAUDE.md`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -8,6 +8,7 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Added
 
+- `LICENSE`: MIT, as in the sibling projects.
 - Seven captured plans in `fixtures/plans/`: a CTE, a scalar InitPlan, a
   sequential scan re-run per row, nodes that never executed, a `BitmapAnd`, a
   filter across partitions, and a nested loop under a `Gather`. Each is a shape
