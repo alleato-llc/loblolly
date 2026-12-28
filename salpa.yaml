@@ -1,0 +1,10 @@
+# Site deploy config for salpa (github.com/alleato-llc/salpa), run from the repo
+# root by .github/workflows/deploy-site.yml. The Swift release lifecycle is in
+# swift/salpa.yaml: each implementation's release config lives with its tree, and the
+# site is repo-level.
+product: Loblolly
+
+deploy:
+  source: site # npm build; sync site/dist
+  bucket: loblolly.alleato.dev # the site host
+  invalidate: true # bust the CDN cache after deploy

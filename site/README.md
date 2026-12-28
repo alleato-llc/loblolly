@@ -29,6 +29,12 @@ is a move to make across the sites together.
 | `src/styles/global.css` | The shared stylesheet |
 | `public/` | The icon and the screenshots |
 
+## Deploying
+
+A push to `main` that touches `site/` deploys it to <https://loblolly.alleato.dev>:
+`.github/workflows/deploy-site.yml` runs `salpa deploy`, as set up in the root
+`salpa.yaml`. The host is `projects/loblolly` in `nycjv321-infrastructure`.
+
 ## Palette
 
 `global.css` carries the siblings' palette, value for value, rather than one of
