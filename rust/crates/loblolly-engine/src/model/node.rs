@@ -35,7 +35,7 @@ impl BufferUsage {
     /// None when nothing was touched.
     pub fn cache_hit_ratio(self) -> Option<f64> {
         let touched = self.shared_hit + self.shared_read;
-        (touched > 0).then(|| self.shared_hit as f64 / touched as f64)
+        (touched > 0).then_some(self.shared_hit as f64 / touched as f64)
     }
 
     fn zip(self, other: Self, combine: impl Fn(i64, i64) -> i64) -> Self {
