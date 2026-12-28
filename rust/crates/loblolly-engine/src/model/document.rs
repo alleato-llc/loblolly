@@ -1,0 +1,193 @@
+use super::json::{self, Object};
+use super::node::{BufferUsage, PlanNode};
+use crate::analysis::diagnostic::Severity;
+use std::collections::{HashMap, HashSet};
+
+/// A trigger that fired while the statement ran.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TriggerReport {
+    pub name: String,
+    pub relation: String,
+    pub time: f64,
+    pub calls: f64,
+}
+
+/// A parsed `EXPLAIN` result.
+#[derive(Clone, Debug)]
+pub struct ExplainDocument {
+    /// Every node in printed order. Never empty; the first is the top.
+    pub nodes: Vec<PlanNode>,
+    pub planning_time: Option<f64>,
+    pub execution_time: Option<f64>,
+    pub triggers: Vec<TriggerReport>,
+    pub(crate) jit: Option<Object>,
+    /// The statement the plan came from, when it is known.
+    pub query_text: Option<String>,
+
+    /// Nodes a `LIMIT` may have stopped early, whose short row counts are the
+    /// limit at work and not a bad estimate.
+    pub(crate) truncated_by_limit: HashSet<usize>,
+    /// Nodes beneath a `Gather`, and how many processes ran them. There, loops
+    /// usually count processes and not repeats.
+    pub(crate) processes_by_node: HashMap<usize, i64>,
+    /// The exclusive times added up. Shares are of this and not of the clock,
+    /// which parallel workers would take past 100%.
+    pub total_work: f64,
+}
+
+impl ExplainDocument {
+    pub fn root(&self) -> &PlanNode {
+        &self.nodes[0]
+    }
+
+    pub fn children<'a>(&'a self, node: &'a PlanNode) -> impl Iterator<Item = &'a PlanNode> {
+        node.children.iter().map(|&id| &self.nodes[id])
+    }
+
+    /// The node and everything beneath it.
+    pub fn subtree(&self, node: &PlanNode) -> &[PlanNode] {
+        &self.nodes[node.subtree()]
+    }
+
+    /// The side of a join that a nested loop repeats.
+    pub fn inner_child<'a>(&'a self, node: &'a PlanNode) -> Option<&'a PlanNode> {
+        self.children(node)
+            .find(|child| child.parent_relationship.as_deref() == Some("Inner"))
+            .or_else(|| node.children.get(1).map(|&id| &self.nodes[id]))
+    }
+
+    /// The first child rows flow in from, as opposed to a subquery hung off the
+    /// node.
+    pub(crate) fn first_input<'a>(&'a self, node: &'a PlanNode) -> Option<&'a PlanNode> {
+        self.children(node).find(|child| {
+            !matches!(
+                child.parent_relationship.as_deref(),
+                Some("InitPlan" | "SubPlan")
+            )
+        })
+    }
+
+    /// Whether the plan was run and not only estimated.
+    pub fn has_actuals(&self) -> bool {
+        self.root().metrics.actual_rows.is_some()
+    }
+
+    pub fn total_time(&self) -> Option<f64> {
+        self.execution_time.or(self.root().metrics.inclusive_time)
+    }
+
+    /// Execution and planning: what somebody waited for.
+    pub fn wall_time(&self) -> Option<f64> {
+        Some(self.total_time()? + self.planning_time.unwrap_or(0.0))
+    }
+
+    pub fn total_buffers(&self) -> BufferUsage {
+        self.root().metrics.buffers
+    }
+
+    pub fn used_parallel_workers(&self) -> bool {
+        self.nodes
+            .iter()
+            .any(|node| node.metrics.workers_launched.unwrap_or(0) > 0)
+    }
+
+    pub(crate) fn jit_timing(&self) -> Option<(f64, i64)> {
+        let jit = self.jit.as_ref()?;
+        let total = jit
+            .get("Timing")
+            .and_then(|timing| timing.as_object())
+            .and_then(|timing| json::get_number(timing, "Total"));
+        Some((
+            total.unwrap_or(0.0),
+            json::get_integer(jit, "Functions").unwrap_or(0),
+        ))
+    }
+
+    /// Whether the node's loops are processes that ran it once each. The inner
+    /// side of a nested loop under a `Gather` has more loops than that: it is
+    /// repeated in every process.
+    pub fn loops_count_processes(&self, node: &PlanNode) -> bool {
+        self.processes_by_node
+            .get(&node.id)
+            .is_some_and(|&processes| node.metrics.actual_loops <= processes as f64)
+    }
+
+    // --- Shares ---
+
+    /// The node's share of the work, 0 to 1.
+    pub fn time_share(&self, node: &PlanNode) -> f64 {
+        match node.metrics.exclusive_time {
+            Some(own) if self.total_work > 0.0 => (own / self.total_work).clamp(0.0, 1.0),
+            _ => 0.0,
+        }
+    }
+
+    pub fn cost_share(&self, node: &PlanNode) -> f64 {
+        let total = self.root().metrics.total_cost;
+        if total > 0.0 {
+            (node.metrics.exclusive_cost / total).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Share of the work, or of the estimated cost when no time was measured.
+    pub fn impact(&self, node: &PlanNode) -> f64 {
+        if self.has_actuals() && self.total_work > 0.0 {
+            self.time_share(node)
+        } else {
+            self.cost_share(node)
+        }
+    }
+
+    /// Too small a share to draw attention to.
+    pub fn is_trivial(&self, node: &PlanNode) -> bool {
+        self.impact(node) < 0.01
+    }
+
+    pub(crate) fn subtree_share(&self, node: &PlanNode) -> f64 {
+        let sum: f64 = self.subtree(node).iter().map(|n| self.time_share(n)).sum();
+        sum.min(1.0)
+    }
+
+    // --- Verdicts ---
+
+    /// How serious the node's estimation error is, or None when it is not worth
+    /// showing. Every frontend asks this; none compares the factor itself.
+    pub fn estimate_severity(&self, node: &PlanNode) -> Option<Severity> {
+        let metrics = &node.metrics;
+        let factor = metrics.estimation_factor?;
+        // A LIMIT can cut a node short, never make it return more.
+        if !metrics.estimate_was_low && self.truncated_by_limit.contains(&node.id) {
+            return None;
+        }
+        // 20x off on five rows is noise.
+        let rows = metrics.actual_rows.unwrap_or(0.0).max(metrics.plan_rows);
+        if factor < 10.0 || rows < 100.0 {
+            return None;
+        }
+        // Too high an estimate wastes some memory. Too low a one is what runs a
+        // nested loop a million times.
+        Some(match factor {
+            _ if !metrics.estimate_was_low => Severity::Moderate,
+            f if f >= 1_000.0 => Severity::Critical,
+            f if f >= 100.0 => Severity::High,
+            _ => Severity::Moderate,
+        })
+    }
+
+    /// Whether the node holds a large part of the plan's work. Never worse than
+    /// moderate: some node always does, also in a plan that could not be better.
+    pub fn hotspot_severity(&self, node: &PlanNode) -> Option<Severity> {
+        let share = self.time_share(node);
+        let took_time = node.metrics.exclusive_time.unwrap_or(0.0) >= 1.0;
+        if !self.has_actuals() || self.nodes.len() < 2 || !took_time || share < 0.25 {
+            return None;
+        }
+        Some(if share >= 0.5 {
+            Severity::Moderate
+        } else {
+            Severity::Low
+        })
+    }
+}

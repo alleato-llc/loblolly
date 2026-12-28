@@ -1,0 +1,242 @@
+//! Rules about work done, and work that need not have been.
+//!
+//! Row counts are totals across loops. EXPLAIN reports averages, and comparing
+//! an average misses exactly the node that is expensive because it ran often.
+
+use super::diagnostic::{Diagnostic, RuleId, Severity};
+use crate::format::{duration, factor, percent, rows};
+use crate::model::document::ExplainDocument;
+use crate::model::json;
+use crate::model::kind::NodeKind;
+use crate::model::node::PlanNode;
+
+/// Rows a scan has to read, or a filter to drop, before it is worth a word.
+const MIN_ROWS: f64 = 10_000.0;
+/// A filter that drops this much of what it was given wasted the reading.
+const WASTEFUL_RATIO: f64 = 0.90;
+/// Runs of a nested loop's inner side before it is suspicious.
+const MANY_LOOPS: f64 = 10_000.0;
+
+pub fn findings(node: &PlanNode, document: &ExplainDocument) -> Vec<Diagnostic> {
+    [
+        hotspot(node, document),
+        misestimate(node, document),
+        sequential_scan(node, document),
+        filter_discard(node),
+        join_filter_discard(node),
+        nested_loop(node, document),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn hotspot(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
+    let severity = document.hotspot_severity(node)?;
+    let share = percent(document.time_share(node));
+    // Without this, a reader who sees the work exceed the clock assumes a bug.
+    let clock = document.total_time();
+    let note = if document.used_parallel_workers() && document.total_work > clock.unwrap_or(0.0) {
+        format!(
+            " The total is more than the {} on the clock, because parallel workers do their work \
+             concurrently.",
+            duration(clock)
+        )
+    } else {
+        String::new()
+    };
+    Some(Diagnostic::new(
+        RuleId::Hotspot,
+        severity,
+        format!("{} is {share} of the plan's work", node.label()),
+        format!(
+            "This node spent {} on its own work, out of {} across the whole plan.{note}",
+            duration(node.metrics.exclusive_time),
+            duration(document.total_work)
+        ),
+    ))
+}
+
+fn misestimate(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
+    let severity = document.estimate_severity(node)?;
+    let metrics = &node.metrics;
+    let (direction, advice) = if metrics.estimate_was_low {
+        (
+            "low",
+            "Underestimates push the planner toward nested loops and undersized hashes. Run \
+             ANALYZE on the underlying tables; if the columns are correlated, add CREATE \
+             STATISTICS.",
+        )
+    } else {
+        (
+            "high",
+            "Overestimates can cause needless sorts and hash joins. Run ANALYZE on the underlying \
+             tables.",
+        )
+    };
+    Some(
+        Diagnostic::new(
+            RuleId::RowMisestimate,
+            severity,
+            format!(
+                "{} row estimate is {} too {direction}",
+                node.label(),
+                factor(metrics.estimation_factor?)
+            ),
+            format!(
+                "Planner expected {} rows per loop but got {}.",
+                rows(metrics.plan_rows),
+                rows(metrics.actual_rows)
+            ),
+        )
+        .advise(advice),
+    )
+}
+
+fn sequential_scan(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
+    if node.kind != NodeKind::SeqScan {
+        return None;
+    }
+    let metrics = &node.metrics;
+    let returned = metrics.total_actual_rows.unwrap_or(metrics.plan_rows);
+    let removed = metrics
+        .across_loops(metrics.rows_removed_by_filter)
+        .unwrap_or(0.0);
+    let examined = returned + removed;
+    if examined < MIN_ROWS || removed / examined < WASTEFUL_RATIO {
+        return None;
+    }
+    // Say why more rows were read than the table holds. A parallel-aware scan
+    // shares one pass between processes, so for that one it is not so.
+    let loops = metrics.actual_loops;
+    let times = if loops <= 1.0 {
+        String::new()
+    } else if !document.loops_count_processes(node) {
+        format!(", over {} runs", rows(loops))
+    } else if !node.parallel_aware {
+        format!(
+            ", because each of {} processes scanned the whole table",
+            rows(loops)
+        )
+    } else {
+        String::new()
+    };
+    let filter = json::get_text(&node.raw, "Filter")
+        .map(|filter| format!(" Filter: {filter}"))
+        .unwrap_or_default();
+    Some(
+        Diagnostic::new(
+            RuleId::SequentialScan,
+            if examined >= 500_000.0 {
+                Severity::High
+            } else {
+                Severity::Moderate
+            },
+            format!(
+                "Sequential scan on {} discards {} of rows",
+                node.qualified_relation().as_deref().unwrap_or("table"),
+                percent(removed / examined)
+            ),
+            format!(
+                "Read {} rows and returned {}{times}.{filter}",
+                rows(examined),
+                rows(returned)
+            ),
+        )
+        .advise(
+            "An index on the filtered column(s) would let Postgres skip the rows it is currently \
+             reading and throwing away.",
+        ),
+    )
+}
+
+fn filter_discard(node: &PlanNode) -> Option<Diagnostic> {
+    let metrics = &node.metrics;
+    let removed = metrics.across_loops(metrics.rows_removed_by_filter)?;
+    let returned = metrics.total_actual_rows.unwrap_or(0.0);
+    let ratio = removed / (returned + removed).max(1.0);
+    if node.kind == NodeKind::SeqScan || removed < MIN_ROWS || ratio < WASTEFUL_RATIO {
+        return None;
+    }
+    Some(
+        Diagnostic::new(
+            RuleId::FilterDiscard,
+            Severity::Low,
+            format!(
+                "{} filters out {} of what it reads",
+                node.label(),
+                percent(ratio)
+            ),
+            format!("Discarded {} rows, kept {}.", rows(removed), rows(returned)),
+        )
+        .advise("Push the predicate into an index condition so the rows are never read."),
+    )
+}
+
+fn join_filter_discard(node: &PlanNode) -> Option<Diagnostic> {
+    let metrics = &node.metrics;
+    let removed = metrics.across_loops(metrics.rows_removed_by_join_filter)?;
+    if removed < MIN_ROWS {
+        return None;
+    }
+    let returned = metrics.total_actual_rows.unwrap_or(0.0);
+    Some(
+        Diagnostic::new(
+            RuleId::JoinFilterDiscard,
+            if removed >= 1e6 {
+                Severity::Moderate
+            } else {
+                Severity::Low
+            },
+            format!(
+                "{} discards {} rows in its join filter",
+                node.label(),
+                rows(removed)
+            ),
+            format!(
+                "The join produced {} candidate pairs and threw away {} of them. Conditions \
+                 evaluated as a join filter cannot use an index.",
+                rows(returned + removed),
+                rows(removed)
+            ),
+        )
+        .advise(
+            "Express the condition as an equality on indexed columns so it becomes a hash or \
+             index condition instead of a post-join filter.",
+        ),
+    )
+}
+
+fn nested_loop(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
+    if node.kind != NodeKind::NestedLoop {
+        return None;
+    }
+    let inner = document.inner_child(node)?;
+    let iterations = inner.metrics.actual_loops;
+    let time = inner.metrics.inclusive_time?;
+    if iterations < MANY_LOOPS || (document.time_share(inner) < 0.15 && time < 100.0) {
+        return None;
+    }
+    Some(
+        Diagnostic::new(
+            RuleId::NestedLoopBlowup,
+            if iterations >= 100_000.0 {
+                Severity::High
+            } else {
+                Severity::Moderate
+            },
+            format!("Nested loop runs its inner side {} times", rows(iterations)),
+            format!(
+                "{} executed {} times for a total of {}. Nested loops are only cheap when the \
+                 inner side is a fast indexed lookup.",
+                inner.label(),
+                rows(iterations),
+                duration(time)
+            ),
+        )
+        .advise(
+            "Usually caused by an underestimated outer row count. Fix the estimate, add an index \
+             on the inner join key, or let the planner choose a hash join.",
+        ),
+    )
+}

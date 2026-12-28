@@ -23,3 +23,8 @@ Package.resolved
 
 # Per-machine tool permissions, not a project setting.
 .claude/settings.local.json
+
+# Cargo output. Cargo.lock is committed: the tool is a binary.
+rust/target/
+
+__pycache__/

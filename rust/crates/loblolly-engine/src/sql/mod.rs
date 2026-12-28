@@ -1,0 +1,54 @@
+//! Enough SQL to find things in a statement. No grammar.
+
+pub mod token;
+
+pub use token::{tokenize, Token, TokenKind};
+
+/// The statement inside an `EXPLAIN`, or the text as it was. What runs a query
+/// adds its own `EXPLAIN`, and two do not nest.
+pub fn strip_explain(sql: &str) -> &str {
+    let tokens: Vec<Token> = tokenize(sql)
+        .into_iter()
+        .filter(|token| token.kind != TokenKind::Comment)
+        .collect();
+    let is = |token: &Token, word: &str| {
+        token.kind == TokenKind::Word && token.text.eq_ignore_ascii_case(word)
+    };
+    let Some((first, rest)) = tokens
+        .split_first()
+        .filter(|(first, _)| is(first, "explain"))
+    else {
+        return sql;
+    };
+
+    let mut end = first.range.end;
+    if rest.first().is_some_and(|token| token.text == "(") {
+        // An option list. Skip to the bracket that closes it.
+        let mut depth = 0;
+        for token in rest {
+            match token.text.as_str() {
+                "(" => depth += 1,
+                ")" => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                end = token.range.end;
+                break;
+            }
+        }
+    } else {
+        // The older `EXPLAIN ANALYZE VERBOSE ...`.
+        let is_option = |token: &&Token| {
+            ["analyze", "analyse", "verbose"]
+                .iter()
+                .any(|word| is(token, word))
+        };
+        if let Some(last) = rest.iter().take_while(is_option).last() {
+            end = last.range.end;
+        }
+    }
+    match sql[end..].trim() {
+        "" => sql,
+        statement => statement,
+    }
+}

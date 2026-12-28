@@ -9,4 +9,4 @@ disagrees with something in here, one of the two has a bug.
 | [PALETTE.md](PALETTE.md) | The theme JSON format and the rules for deriving everything the nine roles do not cover |
 
 Implementation-specific documentation lives with the implementation:
-[`swift/README.md`](../swift/README.md).
+[`swift/README.md`](../swift/README.md), [`rust/README.md`](../rust/README.md).

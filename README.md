@@ -22,10 +22,8 @@ trunk with the crown on top. The plan tree and the pine are the same drawing.
 
 | Directory | Status |
 |---|---|
-| [`swift/`](swift/) | Native macOS app. Complete. |
-
-A Rust implementation with its own GUI is intended. The layout leaves the slot;
-nothing has been written.
+| [`swift/`](swift/) | Native macOS app, and a terminal tool. Complete. |
+| [`rust/`](rust/) | The command-line report. A terminal explorer comes next, then a GUI on [rime](https://github.com/alleato-llc/rime). |
 
 ## Layout
 
@@ -36,6 +34,8 @@ themes/      the ten colour palettes
 docs/        material every implementation has to agree on
 site/        the landing page — an Astro site, like the siblings'
 swift/       the Swift implementation
+rust/        the Rust implementation
+scripts/     parity.py, which checks that the two agree
 ```
 
 `docker/`, `fixtures/` and `themes/` sit at the root rather than inside an
@@ -59,12 +59,12 @@ cd docker && docker compose up -d     # seeds in about a minute
 
 ## Getting started
 
-See [`swift/README.md`](swift/README.md).
+See [`swift/README.md`](swift/README.md) or [`rust/README.md`](rust/README.md).
 
 ## Conventions
 
 Repo-wide rules are in [`CLAUDE.md`](CLAUDE.md); rules specific to an
-implementation live with it, in `swift/CLAUDE.md`.
+implementation live with it, in `swift/CLAUDE.md` and `rust/CLAUDE.md`.
 
 ## License
 

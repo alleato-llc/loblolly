@@ -1,7 +1,8 @@
 # Loblolly — repo-wide rules
 
 Rules that apply everywhere. Implementation-specific rules live with the
-implementation: see [`swift/CLAUDE.md`](swift/CLAUDE.md).
+implementation: see [`swift/CLAUDE.md`](swift/CLAUDE.md) and
+[`rust/CLAUDE.md`](rust/CLAUDE.md).
 
 ## The shared assets are a contract
 
@@ -22,6 +23,12 @@ makes two implementations comparable. Changing them affects every port.
   Swift app. Something belongs there when getting it wrong would make two
   implementations disagree about a plan; otherwise it belongs in the
   implementation's own README.
+
+## The implementations have to agree
+
+A change to what a plan *means* (a rule, a threshold, a figure, the wording of a
+finding) lands in both `swift/` and `rust/`. Run `scripts/parity.py` after one:
+it compares the two command-line reports byte for byte.
 
 ## Verify against the database, not against the code
 

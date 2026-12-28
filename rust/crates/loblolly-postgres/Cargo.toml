@@ -1,0 +1,16 @@
+[package]
+name = "loblolly-postgres"
+description = "Runs EXPLAIN against a live server and always rolls back"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+loblolly-engine.workspace = true
+native-tls = "0.2"
+postgres = "0.19"
+postgres-native-tls = "0.5"
+
+[lints]
+workspace = true

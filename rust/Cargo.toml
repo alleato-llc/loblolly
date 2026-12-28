@@ -1,0 +1,26 @@
+# The Rust implementation: an engine that knows plans, a crate that talks to
+# Postgres, and the frontends on top of them.
+[workspace]
+resolver = "2"
+members = [
+    "crates/loblolly-engine",
+    "crates/loblolly-postgres",
+    "crates/loblolly-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+loblolly-engine = { path = "crates/loblolly-engine" }
+loblolly-postgres = { path = "crates/loblolly-postgres" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1

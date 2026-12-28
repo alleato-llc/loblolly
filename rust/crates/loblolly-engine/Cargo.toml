@@ -1,0 +1,16 @@
+[package]
+name = "loblolly-engine"
+description = "Reads Postgres EXPLAIN output: the plan model, the diagnostics and the stages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# unbounded_depth: the default limit of 128 levels is only 63 plan nodes deep.
+# The parser sets its own.
+serde_json = { version = "1", features = ["unbounded_depth"] }
+serde = "1"
+
+[lints]
+workspace = true

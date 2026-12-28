@@ -1,0 +1,20 @@
+//! Turns `EXPLAIN` JSON into an opinion.
+//!
+//! Knows nothing of databases or of screens. What has to match the other
+//! implementations is written down in `docs/ARCHITECTURE.md`; names here follow
+//! the Swift engine's so the two can be read side by side.
+
+pub mod analysis;
+pub mod format;
+pub mod model;
+pub mod sql;
+
+pub use analysis::diagnose;
+pub use analysis::diagnostic::{Diagnostic, RuleId, Severity};
+pub use analysis::pipeline::{QueryPipeline, ServerNotice, ServerStatistics, Step};
+pub use analysis::stage::{Ending, PlanStage};
+pub use analysis::summary::PlanSummary;
+pub use model::document::ExplainDocument;
+pub use model::kind::NodeKind;
+pub use model::node::{BufferUsage, NodeMetrics, PlanNode};
+pub use model::parser::{parse, ParseError};

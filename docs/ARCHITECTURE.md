@@ -24,6 +24,11 @@ hosts, `swift/App/` and `swift/Terminal/`, which share `swift/Postgres/` for the
 connection. `swift test` runs the engine with no Xcode, no driver and no
 window server, which is what keeps the boundary honest rather than aspirational.
 
+In the Rust implementation they are the crates `loblolly-engine`, which depends
+only on a JSON parser, and `loblolly-postgres` with `loblolly-cli` on top.
+`scripts/parity.py` runs both implementations on the same plans and compares
+what they print.
+
 ## Data flow
 
 ```

@@ -1,0 +1,19 @@
+[package]
+name = "loblolly-cli"
+description = "Reads a Postgres query plan in the terminal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "loblolly"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+loblolly-engine.workspace = true
+loblolly-postgres.workspace = true
+
+[lints]
+workspace = true
