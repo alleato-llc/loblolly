@@ -1,5 +1,5 @@
-use crate::plan::Plan;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
+use loblolly_engine::Plan;
 use loblolly_engine::{Diagnostic, PlanNode, PlanStage, Step};
 use std::ops::ControlFlow;
 

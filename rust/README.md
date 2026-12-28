@@ -1,7 +1,8 @@
 # Loblolly — Rust implementation
 
 `loblolly` prints a Postgres query plan in a form meant to be read, and
-`loblolly --tui` lets you walk around in one.
+`loblolly --tui` lets you walk around in one. `loblolly-gui` is a window with the
+plan as a graph.
 
 ```bash
 cd rust && cargo build --release           # target/release/loblolly
@@ -21,8 +22,12 @@ undoes its changes to tables, not to sequences.
 
 ## Status
 
-The report and the explorer do what the Swift tool's do, and show the same. Not
-here yet: a GUI.
+The report and the explorer do what the Swift tool's do, and show the same.
+
+The window has the Swift app's query, breakdown, graph and analysis. It does not
+have its result rows, console, glossary, introduction or menu of `EXPLAIN`
+options, and it keeps no password: one has to be given again each time. It has
+been run on macOS only.
 
 ## Explorer
 
@@ -39,6 +44,34 @@ keys and `q` quits. `--light` is for light terminals.
 
 A plan can be piped in: keys are then read from the terminal itself.
 
+## Window
+
+It needs the sibling [`rime`](https://github.com/alleato-llc/rime) checkout next to
+this repo, with its graph and code editor, so it is a workspace of its own and
+`cargo build` in `rust/` leaves it alone.
+
+```bash
+cd rust/crates/loblolly-gui && cargo run --release            # or: -- plan.json
+```
+
+| | |
+|---|---|
+| `⌘↩` | Explain: plan the query and do not run it |
+| `⇧⌘↩` | Explain Analyze: run it, in a transaction that is rolled back |
+| `⌘O`, or drop a file | Open a plan |
+| `⇧⌘V` | Read a plan from the clipboard |
+| `⌘S` | Save the plan and its query in one file |
+
+`Ctrl` takes the place of `⌘` elsewhere. Clicking a node marks its part of the
+query, and clicking a table in the query (its alias, if it has one) finds its node.
+A plan that comes without its query is taken to belong to the one in the editor.
+
+The theme and the connection, without its password, are kept in
+`~/.config/loblolly/window.json`.
+
+`LOBLOLLY_SHOT=out.png` makes the app save a picture of its window and quit, and
+`LOBLOLLY_SHOT_RUN=1` makes it run the query first.
+
 ## Layout
 
 | Crate | |
@@ -46,6 +79,7 @@ A plan can be piped in: keys are then read from the terminal itself.
 | `loblolly-engine` | Reads the plan and decides what it means. No database, no screen |
 | `loblolly-postgres` | Runs `EXPLAIN` and rolls back |
 | `loblolly-cli` | The `loblolly` command: the report, and the explorer in `src/tui/` |
+| `loblolly-gui` | The window. Not part of the workspace |
 
 TLS is the operating system's own (`native-tls`), so on Linux building needs
 OpenSSL's headers. Certificates are always checked, and a server whose
@@ -56,4 +90,9 @@ certificate is not trusted is refused, with `sslmode=prefer` too.
 ```bash
 cargo test                      # no database needed
 ../scripts/parity.py --live     # against the Swift tool; build both first
+
+cd crates/loblolly-gui
+cargo test                               # sessions, clicked through without a window
+cargo test --test live -- --ignored      # needs the database in docker/
+LOBLOLLY_GUI_SHOTS=/some/dir cargo test --test gui -- --ignored   # pictures to look at
 ```

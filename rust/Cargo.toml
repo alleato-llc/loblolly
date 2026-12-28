@@ -7,6 +7,9 @@ members = [
     "crates/loblolly-postgres",
     "crates/loblolly-cli",
 ]
+# Needs the sibling `rime` checkout, which building the command-line tool should
+# not.
+exclude = ["crates/loblolly-gui"]
 
 [workspace.package]
 version = "0.1.0"

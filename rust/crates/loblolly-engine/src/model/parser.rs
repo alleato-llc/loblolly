@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 /// The key a saved plan keeps its statement under. `auto_explain` writes it too.
-const QUERY_TEXT: &str = "Query Text";
+pub(crate) const QUERY_TEXT: &str = "Query Text";
 
 /// Nested levels of JSON accepted, two to a plan node. Everything that walks a
 /// plan does so recursively, so there has to be a limit.
@@ -76,6 +76,7 @@ pub fn parse(text: &str, query: Option<&str>) -> Result<ExplainDocument, ParseEr
         planning_time: json::get_number(&object, "Planning Time"),
         execution_time: json::get_number(&object, "Execution Time"),
         triggers: triggers(&object),
+        settings: settings(&object),
         jit: object.get("JIT").and_then(Value::as_object).cloned(),
         query_text: query
             .map(str::to_string)
@@ -92,7 +93,7 @@ pub fn parse(text: &str, query: Option<&str>) -> Result<ExplainDocument, ParseEr
     Ok(document)
 }
 
-fn read(text: &str) -> Result<Value, ParseError> {
+pub(crate) fn read(text: &str) -> Result<Value, ParseError> {
     let text = text.trim_start_matches('\u{feff}').trim();
     if text.is_empty() {
         return Err(ParseError::NotJson("input was empty".into()));
@@ -148,6 +149,16 @@ fn triggers(object: &Object) -> Vec<TriggerReport> {
             calls: json::get_number(fields, "Calls").unwrap_or(0.0),
         })
         .filter(|trigger| trigger.calls > 0.0 || trigger.time > 0.0)
+        .collect()
+}
+
+/// The settings that are not at their defaults, by name.
+fn settings(object: &Object) -> Vec<(String, String)> {
+    let settings = object.get("Settings").and_then(Value::as_object);
+    settings
+        .into_iter()
+        .flatten()
+        .map(|(name, value)| (name.clone(), json::display(value)))
         .collect()
 }
 
@@ -235,7 +246,10 @@ fn metrics(object: &Object, node_type: &str) -> NodeMetrics {
             shared_read: integer("Shared Read Blocks").unwrap_or(0),
             shared_dirtied: integer("Shared Dirtied Blocks").unwrap_or(0),
             shared_written: integer("Shared Written Blocks").unwrap_or(0),
+            local_hit: integer("Local Hit Blocks").unwrap_or(0),
             local_read: integer("Local Read Blocks").unwrap_or(0),
+            local_dirtied: integer("Local Dirtied Blocks").unwrap_or(0),
+            local_written: integer("Local Written Blocks").unwrap_or(0),
             temp_read: integer("Temp Read Blocks").unwrap_or(0),
             temp_written: integer("Temp Written Blocks").unwrap_or(0),
         },

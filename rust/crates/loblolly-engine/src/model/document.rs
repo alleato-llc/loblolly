@@ -20,6 +20,8 @@ pub struct ExplainDocument {
     pub planning_time: Option<f64>,
     pub execution_time: Option<f64>,
     pub triggers: Vec<TriggerReport>,
+    /// Settings that were not at their defaults, by name.
+    pub settings: Vec<(String, String)>,
     pub(crate) jit: Option<Object>,
     /// The statement the plan came from, when it is known.
     pub query_text: Option<String>,
@@ -146,6 +148,22 @@ impl ExplainDocument {
         let share = |id: usize| self.impact(&self.nodes[id]);
         ids.sort_by(|&a, &b| share(b).total_cmp(&share(a)));
         ids
+    }
+
+    /// The nodes that were timed, the one with the most work of its own first.
+    pub(crate) fn measured_slowest_first(&self) -> Vec<&PlanNode> {
+        let time = |node: &PlanNode| node.metrics.exclusive_time.unwrap_or(0.0);
+        let timed = |node: &&PlanNode| node.metrics.exclusive_time.is_some();
+        let mut nodes: Vec<&PlanNode> = self.nodes.iter().filter(timed).collect();
+        nodes.sort_by(|a, b| time(b).total_cmp(&time(a)));
+        nodes
+    }
+
+    /// The nodes on the way from the top of the plan to this one, and everything
+    /// beneath it: all that has a part in what it returns or in what becomes of
+    /// that.
+    pub fn is_on_path(&self, id: usize, selected: usize) -> bool {
+        self.nodes[selected].subtree().contains(&id) || self.nodes[id].subtree().contains(&selected)
     }
 
     /// Too small a share to draw attention to.

@@ -23,7 +23,7 @@ trunk with the crown on top. The plan tree and the pine are the same drawing.
 | Directory | Status |
 |---|---|
 | [`swift/`](swift/) | Native macOS app, and a terminal tool. Complete. |
-| [`rust/`](rust/) | The terminal tool: report and explorer. Next, a GUI on [rime](https://github.com/alleato-llc/rime). |
+| [`rust/`](rust/) | The terminal tool, report and explorer, and a window on [rime](https://github.com/alleato-llc/rime). |
 
 ## Layout
 

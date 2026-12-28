@@ -1,8 +1,6 @@
 use super::token::{tokenize, Token, TokenKind};
 use crate::model::document::ExplainDocument;
-use crate::model::json;
 use crate::model::node::PlanNode;
-use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
@@ -35,6 +33,8 @@ pub struct QueryLinks {
     /// it is kept with them.
     query: String,
     by_node: HashMap<usize, Vec<LinkedRange>>,
+    /// Where the names of tables are, and the nodes that read them.
+    relations: Vec<(Range<usize>, usize)>,
 }
 
 impl QueryLinks {
@@ -46,9 +46,18 @@ impl QueryLinks {
             .map(|node| (node.id, node_ranges(node, &places)))
             .filter(|(_, ranges)| !ranges.is_empty())
             .collect();
+        let relations = document
+            .nodes
+            .iter()
+            .flat_map(|node| {
+                let ranges = relation_ranges(node, &places).into_iter();
+                ranges.map(|range| (range, node.id))
+            })
+            .collect();
         Self {
             query: query.into(),
             by_node,
+            relations,
         }
     }
 
@@ -59,6 +68,19 @@ impl QueryLinks {
     /// What a node answers for, in the order it appears in the query.
     pub fn ranges(&self, node_id: usize) -> &[LinkedRange] {
         self.by_node.get(&node_id).map_or(&[], Vec::as_slice)
+    }
+
+    /// How many nodes answer for some part of the query.
+    pub fn linked_nodes(&self) -> usize {
+        self.by_node.len()
+    }
+
+    /// The nodes that read the table named at a place in the query. Only tables:
+    /// a column is in what several nodes say, and which of them it stood for
+    /// would be a guess.
+    pub fn nodes_at(&self, offset: usize) -> impl Iterator<Item = usize> + '_ {
+        let here = move |(range, _): &&(Range<usize>, usize)| range.contains(&offset);
+        self.relations.iter().filter(here).map(|(_, id)| *id)
     }
 }
 
@@ -117,14 +139,6 @@ fn node_ranges(node: &PlanNode, places: &Places) -> Vec<LinkedRange> {
         .into_iter()
         .map(|(_, text)| text)
         .collect();
-    let output: Vec<String> = node
-        .raw
-        .get("Output")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(json::text)
-        .collect();
     let found = [
         (LinkRole::Relation, relation_ranges(node, places)),
         (
@@ -133,7 +147,7 @@ fn node_ranges(node: &PlanNode, places: &Places) -> Vec<LinkedRange> {
         ),
         (
             LinkRole::Output,
-            expression_ranges(&output.join(" "), places),
+            expression_ranges(&node.output().join(" "), places),
         ),
     ];
 

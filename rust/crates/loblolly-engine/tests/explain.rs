@@ -152,3 +152,44 @@ fn a_query_that_is_not_the_plans_links_nothing() {
         assert!(links.ranges(0).is_empty(), "{query}");
     }
 }
+
+#[test]
+fn every_figure_is_explained_and_nothing_reported_is_lost() {
+    for (name, document) in fixtures() {
+        for node in &document.nodes {
+            for (_, figures) in metrics::metrics(node, &document) {
+                for figure in figures {
+                    assert!(!figure.explanation.is_empty(), "{name}: {}", figure.label);
+                }
+            }
+            let others = metrics::other_fields(node);
+            assert!(others.iter().all(|(key, _)| *key != "Node Type"), "{name}");
+        }
+    }
+    let odd = parse(
+        r#"{"Plan": {"Node Type": "Seq Scan", "Brand New": [1, "a"]}}"#,
+        None,
+    );
+    let odd = odd.unwrap();
+    let fields = metrics::other_fields(&odd.nodes[0]);
+    assert_eq!(fields, [("Brand New", "1, a".to_string())]);
+}
+
+#[test]
+fn a_place_in_the_query_leads_to_the_node_that_reads_that_table() {
+    let query = "SELECT o.id FROM orders o";
+    let (_, links) = with_query(
+        r#"{"Node Type": "Limit", "Output": ["o.id"], "Plans": [
+            {"Node Type": "Seq Scan", "Relation Name": "orders", "Alias": "o"}]}"#,
+        query,
+    );
+    let at = |text: &str| {
+        links
+            .nodes_at(query.find(text).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(at("o.id"), [1]);
+    assert_eq!(at("id"), [] as [usize; 0], "a column is not one node's");
+    assert_eq!(at("FROM"), [] as [usize; 0]);
+    assert_eq!(links.linked_nodes(), 2);
+}

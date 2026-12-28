@@ -9,12 +9,19 @@ pub struct BufferUsage {
     pub shared_read: i64,
     pub shared_dirtied: i64,
     pub shared_written: i64,
+    pub local_hit: i64,
     pub local_read: i64,
+    pub local_dirtied: i64,
+    pub local_written: i64,
     pub temp_read: i64,
     pub temp_written: i64,
 }
 
 impl BufferUsage {
+    pub fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+
     /// Blocks that came from outside shared buffers.
     pub fn total_read(self) -> i64 {
         self.shared_read + self.local_read
@@ -37,7 +44,10 @@ impl BufferUsage {
             shared_read: combine(self.shared_read, other.shared_read),
             shared_dirtied: combine(self.shared_dirtied, other.shared_dirtied),
             shared_written: combine(self.shared_written, other.shared_written),
+            local_hit: combine(self.local_hit, other.local_hit),
             local_read: combine(self.local_read, other.local_read),
+            local_dirtied: combine(self.local_dirtied, other.local_dirtied),
+            local_written: combine(self.local_written, other.local_written),
             temp_read: combine(self.temp_read, other.temp_read),
             temp_written: combine(self.temp_written, other.temp_written),
         }
@@ -122,7 +132,7 @@ impl NodeMetrics {
     }
 }
 
-const CONDITION_KEYS: [&str; 14] = [
+pub(crate) const CONDITION_KEYS: [&str; 14] = [
     "Index Cond",
     "Recheck Cond",
     "Filter",
@@ -234,6 +244,16 @@ impl PlanNode {
             .into_iter()
             .filter_map(|key| Some((key, json::display(self.raw.get(key)?))))
             .filter(|(_, text)| !text.is_empty())
+            .collect()
+    }
+
+    /// The columns the node passes on.
+    pub fn output(&self) -> Vec<String> {
+        let columns = self.raw.get("Output").and_then(|value| value.as_array());
+        columns
+            .into_iter()
+            .flatten()
+            .filter_map(json::text)
             .collect()
     }
 

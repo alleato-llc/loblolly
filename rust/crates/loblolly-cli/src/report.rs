@@ -1,7 +1,8 @@
 use crate::args::Section;
-use crate::plan::{node_name, step_time, Plan};
+use crate::plan::{node_name, step_time};
 use crate::text::{clean, tree_prefixes, wrap};
 use loblolly_engine::format::{duration, factor, rows, share};
+use loblolly_engine::Plan;
 use loblolly_engine::{PlanStage, Severity};
 
 /// A plan as text: what `EXPLAIN` says, with the parts that decide something

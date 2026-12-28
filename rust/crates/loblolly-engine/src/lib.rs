@@ -5,7 +5,9 @@
 //! the Swift engine's so the two can be read side by side.
 
 pub mod analysis;
+pub mod archive;
 pub mod format;
+pub mod layout;
 pub mod model;
 pub mod palette;
 pub mod sql;
@@ -15,8 +17,11 @@ pub use analysis::diagnostic::{Diagnostic, RuleId, Severity};
 pub use analysis::metrics::{Metric, MetricGroup};
 pub use analysis::node_guide::NodeExplanation;
 pub use analysis::pipeline::{QueryPipeline, ServerNotice, ServerStatistics, Step};
+pub use analysis::plan::Plan;
 pub use analysis::stage::{Ending, PlanStage};
+pub use analysis::stats::Stat;
 pub use analysis::summary::PlanSummary;
+pub use layout::PlanLayout;
 pub use model::document::ExplainDocument;
 pub use model::kind::NodeKind;
 pub use model::node::{BufferUsage, NodeMetrics, PlanNode};

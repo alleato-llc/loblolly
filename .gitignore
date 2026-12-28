@@ -26,5 +26,6 @@ Package.resolved
 
 # Cargo output. Cargo.lock is committed: the tool is a binary.
 rust/target/
+rust/crates/loblolly-gui/target/
 
 __pycache__/

@@ -1,7 +1,7 @@
 use super::*;
-use crate::plan::Plan;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 use explorer::View;
+use loblolly_engine::Plan;
 use loblolly_engine::{parse, ServerStatistics};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

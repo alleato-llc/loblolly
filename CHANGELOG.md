@@ -8,7 +8,7 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Added
 
-- `rust/`, a second implementation, beginning with the terminal tool. See
+- `rust/`, a second implementation: the terminal tool and a window. See
   `rust/CHANGELOG.md`.
 - `scripts/parity.py`: runs both implementations on the fixtures, on thousands of
   altered copies of them, and on the sample queries, and compares the reports.

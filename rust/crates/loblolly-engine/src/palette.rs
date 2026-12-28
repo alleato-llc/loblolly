@@ -2,6 +2,7 @@
 //! `docs/PALETTE.md`.
 
 use crate::analysis::diagnostic::Severity;
+use crate::sql::TokenKind;
 use serde_json::Value;
 
 /// Channels from 0 to 1.
@@ -157,6 +158,27 @@ impl Palette {
             Severity::High => self.warn.blend(self.danger, 0.55),
             Severity::Critical => self.danger,
         }
+    }
+
+    /// The bar behind a row of text that says what share of the work it is. Mixed
+    /// here, because how strong it is decides whether the text can be read.
+    pub fn heat_fill(&self, share: f64, is_trivial: bool) -> Color {
+        let strength = if is_trivial { 0.12 } else { 0.20 };
+        self.surface.blend(self.heat(share), strength)
+    }
+
+    /// The color for a piece of SQL. None for what is in the color of text.
+    pub fn syntax(&self, kind: TokenKind) -> Option<Color> {
+        Some(match kind {
+            TokenKind::Keyword => self.accent,
+            TokenKind::String => self.warn,
+            // Not plain `success`, which in some themes is the accent too.
+            TokenKind::Number => self.success.blend(self.warn, 0.40),
+            TokenKind::Comment => self.text_tertiary(),
+            TokenKind::QuotedName => self.success.blend(self.accent, 0.45),
+            TokenKind::Symbol => self.muted,
+            TokenKind::Name => return None,
+        })
     }
 
     /// The color for a share of the work, from cheap to expensive. By way of

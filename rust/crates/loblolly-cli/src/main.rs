@@ -9,8 +9,8 @@ mod tui;
 
 use args::Args;
 use clap::{CommandFactory, Parser};
+use loblolly_engine::Plan;
 use loblolly_engine::{parse, ServerStatistics};
-use plan::Plan;
 use report::Report;
 use std::error::Error;
 use std::io::{self, IsTerminal, Read, Write};

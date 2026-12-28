@@ -7,11 +7,11 @@ mod query;
 mod screen;
 mod theme;
 
-use crate::plan::Plan;
 use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
 use crossterm::execute;
 use explorer::Explorer;
 use loblolly_engine::palette::Palette;
+use loblolly_engine::Plan;
 use screen::Screen;
 use std::io::{self, stdout};
 use std::ops::ControlFlow;

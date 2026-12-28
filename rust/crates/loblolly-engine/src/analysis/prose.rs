@@ -126,22 +126,26 @@ fn timing(document: &ExplainDocument) -> Option<String> {
     Some(text)
 }
 
+fn off(node: &PlanNode) -> f64 {
+    node.metrics.estimation_factor.unwrap_or(0.0)
+}
+
+/// The node with the worst estimate, and the first of equals, where `max_by`
+/// would take the last.
+pub(super) fn furthest_off<'a>(nodes: impl Iterator<Item = &'a PlanNode>) -> Option<&'a PlanNode> {
+    nodes.reduce(|worst, node| if off(node) > off(worst) { node } else { worst })
+}
+
 fn estimation(document: &ExplainDocument) -> Option<String> {
     if !document.has_actuals() {
         return None;
     }
-    let off = |node: &PlanNode| node.metrics.estimation_factor.unwrap_or(0.0);
     let bad: Vec<&PlanNode> = document
         .nodes
         .iter()
         .filter(|node| document.estimate_severity(node).is_some())
         .collect();
-    // The first of equals, where `max_by` would take the last.
-    let Some(worst) = bad
-        .iter()
-        .copied()
-        .reduce(|worst, node| if off(node) > off(worst) { node } else { worst })
-    else {
+    let Some(worst) = furthest_off(bad.iter().copied()) else {
         return Some(
             "The planner's row estimates track reality closely throughout, so its choice of join \
              and scan strategies was made on good information."

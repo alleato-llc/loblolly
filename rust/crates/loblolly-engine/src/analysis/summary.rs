@@ -1,5 +1,6 @@
 use super::diagnostic::{Diagnostic, RuleId, Severity};
 use super::prose;
+use super::stats::{stats, Stat};
 use crate::format::{duration, rows};
 use crate::model::document::ExplainDocument;
 
@@ -10,6 +11,7 @@ pub struct PlanSummary {
     pub verdict: &'static str,
     pub verdict_severity: Severity,
     pub paragraphs: Vec<String>,
+    pub stats: Vec<Stat>,
 }
 
 impl PlanSummary {
@@ -47,6 +49,7 @@ impl PlanSummary {
             },
             verdict_severity: worst,
             paragraphs: prose::paragraphs(document, findings),
+            stats: stats(document),
         }
     }
 }

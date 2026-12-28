@@ -6,6 +6,35 @@ pub mod token;
 pub use links::{LinkRole, LinkedRange, QueryLinks};
 pub use token::{tokenize, Token, TokenKind};
 
+/// Whether running a statement might change data, going by its words. One that is
+/// not recognized might. A `SELECT` of a function that writes is not caught:
+/// nothing in the text says that it does.
+pub fn may_change_data(sql: &str) -> bool {
+    let tokens = tokenize(strip_explain(sql));
+    let mut words = tokens
+        .iter()
+        .filter(|token| token.kind != TokenKind::Comment)
+        .skip_while(|token| token.text == "(");
+    let Some(first) = words.next() else {
+        return false;
+    };
+    let mut has = |keywords: &[&str]| {
+        words.any(|token| {
+            token.kind == TokenKind::Keyword
+                && keywords
+                    .iter()
+                    .any(|word| token.text.eq_ignore_ascii_case(word))
+        })
+    };
+    match first.text.to_lowercase().as_str() {
+        // `SELECT ... INTO t` creates a table.
+        "select" | "table" | "values" => has(&["into"]),
+        "with" => has(&["insert", "update", "delete", "into"]),
+        "explain" | "show" | "set" | "reset" | "fetch" | "listen" | "unlisten" => false,
+        _ => true,
+    }
+}
+
 /// The statement inside an `EXPLAIN`, or the text as it was. What runs a query
 /// adds its own `EXPLAIN`, and two do not nest.
 pub fn strip_explain(sql: &str) -> &str {
