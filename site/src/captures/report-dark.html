@@ -1,0 +1,22 @@
+<span style="font-weight:700">Query completed in 119 ms</span>
+Nothing structurally wrong with this plan.
+
+<span style="font-weight:700">PLAN</span>
+<span style="opacity:.65"> work      time    rows  node</span>
+<span style="opacity:.65"> 0.0%      2 µs      20  </span>Limit
+<span style="opacity:.65"> 0.1%    326 µs      20  └─ </span>Sort
+<span style="opacity:.65"> 0.5%   1.71 ms    3.6k     └─ </span>HashAggregate
+<span style="opacity:.65"> 0.0%      0 ms   10.8k        └─ </span>Gather
+  21%   74.5 ms   10.8k  <span style="opacity:.65">         └─ </span><span style="font-weight:700">HashAggregate</span>
+  21%   73.4 ms    706k  <span style="opacity:.65">            └─ </span><span style="font-weight:700">Hash Join</span>
+  34%    119 ms    706k  <span style="opacity:.65">               ├─ </span><span style="font-weight:700">Parallel Hash Join</span>
+  12%     42 ms    1.2M  <span style="opacity:.65">               │  ├─ </span><span style="font-weight:700">Parallel Seq Scan</span> <span style="color:var(--ansi-6)">shop.order_items</span>
+ 3.3%   11.3 ms    177k  <span style="opacity:.65">               │  └─ </span><span style="font-weight:700">Parallel Hash</span>
+ 5.0%   17.5 ms    177k  <span style="opacity:.65">               │     └─ </span><span style="font-weight:700">Parallel Seq Scan</span> <span style="color:var(--ansi-6)">shop.orders</span>
+ 1.1%   3.87 ms     60k  <span style="opacity:.65">               └─ </span><span style="font-weight:700">Hash</span>
+<span style="opacity:.65"> 0.8%   2.94 ms     60k                    └─ </span>Seq Scan <span style="color:var(--ansi-6)">shop.products</span>
+
+<span style="font-weight:700">FINDINGS</span>
+<span style="color:var(--ansi-6)">Low</span>  <span style="font-weight:700">Parallel Hash Join is 34% of the plan's work</span>
+  This node spent 119 ms on its own work, out of 346 ms across the whole plan. The total is more
+  than the 119 ms on the clock, because parallel workers do their work concurrently.

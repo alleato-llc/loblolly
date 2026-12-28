@@ -38,6 +38,9 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
   the palette format and the derivation rules, including the two that exist
   because specific shipped palettes broke naive versions of them.
 
+- **The landing page shows every version**: the Mac app, the Rust window and the
+  terminal tool, on one plan, and which has what. `site/scripts/captures.py` makes the
+  new pictures from the real programs.
 - **Settings for the rules.** `~/.config/loblolly/rules.json` turns a rule off or moves
   the point where it starts to fire. The command-line tools read it, `--rules` names
   another file and `--default-rules` goes without. A report made with other limits

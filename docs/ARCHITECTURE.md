@@ -221,6 +221,14 @@ excuses.
 
 - **Everything goes by the settings, or nothing does.** A node's badge, the summary
   and the metrics judge by the same limits as the findings.
+- **The engine applies them, not the screen.** They travel with the parsed plan. A
+  limit is read inside its rule, so a lower one can find what was not found before. A
+  rule that is off has its findings dropped before they are ranked and summed up, so
+  the summary and the verdict do not count them. `hotspot` and `rowMisestimate` also
+  decide badges and figures, and are off there too.
+- **Off means quiet, not handed on.** `tempFiles` leaves out files that a sort or hash
+  spill explains, and it goes by the plan, not by whether `diskSort` or `hashSpill` is
+  on. Turning one of those off does not bring the same spill back under another name.
 - **A mistake is an error.** A misspelled rule that was passed over would look like a
   rule that does not work.
 - **Say so when they are not the defaults**, next to the findings. Otherwise two people

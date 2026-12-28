@@ -436,6 +436,110 @@ pre.snippet {
   display: none;
 }
 
+/* One that lists versions goes to the next line whole. */
+.card h3 .badge {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* ---------- the versions, one at a time ---------- */
+
+.version-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.2rem;
+  margin-top: 2.6rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.version-tabs button {
+  border: 0;
+  border-radius: 9px;
+  padding: 0.4rem 0.9rem;
+  background: none;
+  color: var(--muted);
+  font: 600 0.9rem/1.4 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.version-tabs button:hover {
+  color: var(--text);
+}
+
+.version-tabs button[aria-selected="true"] {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 1px 3px var(--shadow);
+}
+
+.showcase .shot-frame {
+  margin-top: 1.2rem;
+  container-type: inline-size;
+}
+
+/* A terminal's screen, scaled with the frame like a picture. The colors are the
+   app's own Loblolly themes, which the captures were made in. */
+.terminal {
+  height: 100%;
+  padding: 1cqw;
+  text-align: left;
+  overflow: hidden;
+}
+
+.terminal.shot-light {
+  --ansi-6: #2f6feb;
+  background: #ffffff;
+  color: #14181f;
+}
+
+.terminal.shot-dark {
+  --ansi-6: #64a0ff;
+  background: #0e1116;
+  color: #e8ecf3;
+}
+
+.terminal pre {
+  margin: 0;
+  font-family: Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: calc(97cqw / (var(--columns) * 0.605));
+  line-height: 1.17;
+}
+
+/* As many columns as its longest line has. */
+.terminal-explorer {
+  --columns: 140;
+}
+
+/* It paints its own background, which should not end short of the frame. */
+.terminal-explorer.shot-dark {
+  background: #161a21;
+}
+
+.terminal-report {
+  --columns: 104;
+}
+
+.terminal-report pre {
+  line-height: 1.35;
+}
+
+.terminal .command {
+  opacity: 0.65;
+}
+
+section h3 {
+  margin: 1.8rem 0 0;
+}
+
+section h3 + .fine {
+  margin: 0.1rem 0 0.6rem;
+}
+
 .shot-caption {
   color: var(--faint);
   font-size: 0.86rem;

@@ -23,7 +23,9 @@ is a move to make across the sites together.
 |---|---|
 | `src/pages/index.astro` | The page, with the feature cards and rules as data |
 | `src/layouts/Layout.astro` | Head, header, footer, theme before first paint |
-| `src/components/` | The theme toggle, and a screenshot in both appearances |
+| `src/components/` | The theme toggle, a screenshot in both appearances, and the versions side by side |
+| `src/captures/` | What the terminal tool printed, as HTML. Generated |
+| `scripts/captures.py` | Makes those, and the pictures of the Rust window |
 | `src/styles/global.css` | The shared stylesheet |
 | `public/` | The icon and the screenshots |
 
@@ -38,17 +40,22 @@ Real captures in `public/screenshots/`, one light and one dark per view; CSS sho
 page's theme. Regenerate them after a visible change to the app:
 
 ```bash
-swift/scripts/screenshots.py path/to/Loblolly.app
+swift/scripts/screenshots.py path/to/Loblolly.app    # the Mac app
+site/scripts/captures.py                             # the Rust window and the terminal
 ```
+
+Both show the same plan. The second needs `tmux`, and the Rust tool and window built.
 
 | File | What it shows |
 |---|---|
 | `plan-*.png` | The whole window: query, plan graph, summary |
 | `node-*.png` | A selected node, linked to the query, with its metrics |
 | `rows-*.png` | A finished run with its rows; needs the test database |
+| `window-*.png` | The Rust window |
 
 ## Keeping it true
 
-The rules table repeats `docs/ARCHITECTURE.md`, and the test count comes from
-`swift test`. Nothing checks either, so update them here when they change. After
+The rules table repeats `docs/ARCHITECTURE.md`, and the table of versions what the
+implementations' READMEs say they have. Nothing checks either, so update them here
+when they change. "macOS so far" goes when somebody has run it elsewhere. After
 an edit, look at the page in both themes and at phone width.

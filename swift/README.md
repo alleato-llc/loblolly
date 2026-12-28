@@ -384,7 +384,7 @@ inspector being read against the wrong text.
 ## Development
 
 ```bash
-cd Engine && swift test          # the analysis suite: 245 tests, ~0.2s
+cd Engine && swift test          # the analysis suite, well under a second
 cd ../Terminal && swift test     # the terminal tool; needs ../../../tint
 cd .. && xcodebuild -project Loblolly.xcodeproj -scheme Loblolly build
 ./scripts/check_layering.py

@@ -1,0 +1,119 @@
+---
+// Each version of loblolly on the same plan, one at a time. The pictures come from
+// swift/scripts/screenshots.py and site/scripts/captures.py. A terminal's screen is
+// text here, sized with its frame, so it stays sharp and can be read aloud.
+import explorerDark from "../captures/explorer-dark.html?raw";
+import explorerLight from "../captures/explorer-light.html?raw";
+import reportDark from "../captures/report-dark.html?raw";
+import reportLight from "../captures/report-light.html?raw";
+
+const versions = [
+  {
+    id: "mac",
+    tab: "Mac app",
+    picture: "plan",
+    alt: "The Mac app: the query and a cost breakdown on the left, the plan as a tree of cards in the middle, and a written summary on the right",
+    caption: "The native Mac app. It also shows the rows a query returns, and has a console.",
+  },
+  {
+    id: "window",
+    tab: "Rust window",
+    picture: "window",
+    alt: "The Rust window: the same query, breakdown, plan graph and summary",
+    caption: "The same query, graph and analysis in a window written in Rust.",
+  },
+  {
+    id: "explorer",
+    tab: "Terminal explorer",
+    screen: { light: explorerLight, dark: explorerDark },
+    alt: "The terminal explorer: the plan tree with the slowest node selected, what that node did, and its part of the query marked",
+    caption: "loblolly --tui, for walking around in a plan over SSH or next to your editor.",
+  },
+  {
+    id: "report",
+    tab: "Terminal report",
+    screen: { light: reportLight, dark: reportDark },
+    command: "loblolly --only summary,plan,findings plan.json",
+    alt: "The terminal report: a summary, the plan as a tree with times and rows, and one finding",
+    caption: "loblolly, for a quick answer. Plain text when piped.",
+  },
+];
+const modes = ["light", "dark"] as const;
+---
+
+<div class="showcase">
+  <div class="version-tabs" role="tablist" aria-label="Versions of loblolly">
+    {
+      versions.map((version, index) => (
+        <button
+          type="button"
+          role="tab"
+          id={`tab-${version.id}`}
+          aria-controls={`version-${version.id}`}
+          aria-selected={index === 0 ? "true" : "false"}
+          tabindex={index === 0 ? 0 : -1}
+        >
+          {version.tab}
+        </button>
+      ))
+    }
+  </div>
+  {
+    versions.map((version, index) => (
+      <div
+        role="tabpanel"
+        id={`version-${version.id}`}
+        aria-labelledby={`tab-${version.id}`}
+        hidden={index !== 0}
+      >
+        <div class="shot-frame">
+          {modes.map((mode) =>
+            version.screen ? (
+              <div
+                class={`terminal terminal-${version.id} shot-${mode}`}
+                role="img"
+                aria-label={`${version.alt}, in the ${mode} appearance`}
+              >
+                <pre>{version.command && <span class="command">$ {version.command}{"\n\n"}</span>}<Fragment set:html={version.screen[mode]} /></pre>
+              </div>
+            ) : (
+              <img
+                class={`shot-${mode}`}
+                src={`/screenshots/${version.picture}-${mode}.png`}
+                width="2000"
+                height="1250"
+                loading={index === 0 ? undefined : "lazy"}
+                alt={`${version.alt}, in the ${mode} appearance`}
+              />
+            )
+          )}
+        </div>
+        <p class="shot-caption">{version.caption}</p>
+      </div>
+    ))
+  }
+</div>
+
+<script>
+  const tabs = [
+    ...document.querySelectorAll<HTMLButtonElement>(".version-tabs [role=tab]"),
+  ];
+  const choose = (chosen: HTMLButtonElement) => {
+    for (const tab of tabs) {
+      const isChosen = tab === chosen;
+      tab.setAttribute("aria-selected", String(isChosen));
+      tab.tabIndex = isChosen ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")!)!.hidden = !isChosen;
+    }
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => choose(tab));
+    tab.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      const next = tabs[(index + step + tabs.length) % tabs.length];
+      choose(next);
+      next.focus();
+    });
+  });
+</script>
