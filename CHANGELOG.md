@@ -38,6 +38,9 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
   the palette format and the derivation rules, including the two that exist
   because specific shipped palettes broke naive versions of them.
 
+- **CI and a deployed landing page.** Every push tests both implementations and
+  compares their reports; one that touches `site/` deploys to
+  <https://loblolly.alleato.dev>.
 - **The landing page shows every version**: the Mac app, the Rust window and the
   terminal tool, on one plan, and which has what. `site/scripts/captures.py` makes the
   new pictures from the real programs.

@@ -2,10 +2,11 @@
 # (github.com/alleato-llc/salpa) expects. Stages run with cwd = swift/ so the
 # apple recipe finds project.yml and Loblolly.xcodeproj.
 #
-# HONEST STATUS: only the `test` stage below has been run. There is no CI wired
-# to this repo yet and no signing identity, so `build` and `publish` describe
-# the intended shape rather than something verified. Treat them as a starting
-# point to correct when CI is set up, not as working configuration.
+# HONEST STATUS: only the `test` stage below has been run. CI
+# (.github/workflows/ci.yml) runs the same suites without salpa. There is no
+# signing identity here, so `build` and `publish` describe the intended shape
+# rather than something verified. Treat them as a starting point to correct when
+# releases are set up, not as working configuration.
 #
 # The app is currently ad-hoc signed (CODE_SIGN_IDENTITY: "-" in project.yml).
 # Real distribution needs a Developer ID certificate and notarisation

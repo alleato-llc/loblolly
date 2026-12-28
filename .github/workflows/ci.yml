@@ -1,0 +1,171 @@
+name: CI
+
+# Starts on every PR and every push to main. `changes` decides which jobs have work,
+# and `ci-passed` at the bottom is the one check to require: it always reports, and
+# fails only if a job failed (a skipped one is fine).
+#
+# Nothing here has a database. `scripts/parity.py --live` and the Rust window's live
+# tests need the container in docker/, and are run by hand.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  changes:
+    name: Detect changed components
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter asks which files a PR touches
+    outputs:
+      swift: ${{ steps.filter.outputs.swift }}
+      rust: ${{ steps.filter.outputs.rust }}
+      site: ${{ steps.filter.outputs.site }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          # Both implementations read the shared assets, and have to agree, so the
+          # macOS job, which compares them, runs for a change to either.
+          filters: |
+            shared: &shared
+              - 'fixtures/**'
+              - 'themes/**'
+              - 'scripts/**'
+              - '.github/workflows/ci.yml'
+            swift:
+              - *shared
+              - 'swift/**'
+              - 'rust/**'
+            rust:
+              - *shared
+              - 'rust/**'
+            site:
+              - 'site/**'
+              - '.github/workflows/ci.yml'
+
+  rust:
+    name: Rust engine and terminal tool
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  # A workspace of its own, on the sibling rime checkout.
+  window:
+    name: Rust window
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: loblolly/rust/crates/loblolly-gui
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: loblolly }
+      - uses: actions/checkout@v7
+        with: { repository: alleato-llc/rime, path: rime }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: loblolly/rust/crates/loblolly-gui
+      - name: Windowing deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev
+      - run: cargo fmt -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      # Sessions, clicked through without a window.
+      - run: cargo test
+
+  swift:
+    name: Swift, and parity with Rust
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: loblolly/swift
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: loblolly }
+      # The terminal tool is built on the sibling tint checkout.
+      - uses: actions/checkout@v7
+        with: { repository: alleato-llc/tint, path: tint }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: loblolly/rust
+      - name: Static checks
+        run: |
+          ./scripts/check_layering.py
+          ./scripts/check_file_shape.py
+      - name: Engine tests
+        run: swift test --package-path Engine
+      - name: Terminal tests
+        run: swift test --package-path Terminal
+      - name: Both reports are identical
+        run: |
+          swift build --package-path Terminal
+          cargo build --manifest-path ../rust/Cargo.toml
+          ../scripts/parity.py
+      # No tests of its own: this catches a compile break in the views.
+      - name: Build the app
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project Loblolly.xcodeproj -scheme Loblolly -configuration Debug build -quiet
+
+  site:
+    name: Site build
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  ci-passed:
+    name: CI passed
+    needs: [changes, rust, window, swift, site]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
