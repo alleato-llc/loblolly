@@ -2,19 +2,21 @@ import Foundation
 import LoblollyEngine
 
 /// Options passed through to `EXPLAIN`.
-struct ExplainOptions: Codable, Sendable, Hashable {
+public struct ExplainOptions: Codable, Sendable, Hashable {
     /// Actually execute the query to collect real timings and row counts.
-    var analyze = true
-    var buffers = true
-    var verbose = true
-    var costs = true
-    var timing = true
-    var settings = true
+    public var analyze = true
+    public var buffers = true
+    public var verbose = true
+    public var costs = true
+    public var timing = true
+    public var settings = true
     /// Postgres 16+. Reports WAL and disk usage for writes.
-    var wal = false
+    public var wal = false
+
+    public init() {}
 
     /// Renders the option list, always ending in `FORMAT JSON`.
-    var clause: String {
+    public var clause: String {
         var parts: [String] = []
         if analyze  { parts.append("ANALYZE")  }
         if verbose  { parts.append("VERBOSE")  }
@@ -26,6 +28,9 @@ struct ExplainOptions: Codable, Sendable, Hashable {
         if analyze, !timing { parts.append("TIMING OFF") }
         if analyze, wal    { parts.append("WAL")    }
         if settings { parts.append("SETTINGS") }
+        // On by itself with ANALYZE. Without it, this is what reports how long
+        // planning took.
+        if !analyze { parts.append("SUMMARY") }
         parts.append("FORMAT JSON")
         return parts.joined(separator: ", ")
     }

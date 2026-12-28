@@ -6,7 +6,7 @@ import PostgresNIO
 import LoblollyEngine
 
 /// What running one console statement produced.
-enum ConsoleOutcome: Sendable {
+public enum ConsoleOutcome: Sendable {
     /// A result set.
     case rows(QueryResult)
     /// A statement with no result set: `CREATE TABLE`, `SET`, `BEGIN`.
@@ -16,7 +16,7 @@ enum ConsoleOutcome: Sendable {
 
 /// Whether the session a statement is about to run on is the one before it ran
 /// on.
-enum ConsoleReadiness: Sendable, Equatable {
+public enum ConsoleReadiness: Sendable, Equatable {
     /// The same backend as last time.
     case same
     /// A new backend. Whatever the last one held -- a transaction, temp tables,
@@ -40,22 +40,22 @@ enum ConsoleReadiness: Sendable, Equatable {
 /// The other difference is bigger. `PostgresService.explain` always rolls back;
 /// this does not. A console that quietly undid your `INSERT` would be worse
 /// than one that runs it: you would believe it had worked.
-actor ConsoleSession {
+public actor ConsoleSession {
 
     private var connection: PostgresConnection?
     private var identity: String?
     private let logger: Logger
 
-    init() {
+    public init() {
         var logger = Logger(label: "dev.loblolly.console")
         logger.logLevel = .warning
         self.logger = logger
     }
 
-    var isConnected: Bool { connection != nil }
+    public var isConnected: Bool { connection != nil }
 
     /// Makes sure a session for these settings is open.
-    func prepare(settings: ConnectionSettings, password: String?) async -> ConsoleReadiness {
+    public func prepare(settings: ConnectionSettings, password: String?) async -> ConsoleReadiness {
         // Pointing the app at another server, or another user, has to move the
         // console with it, or you would be typing as somebody you are not.
         if let connection, identity == settings.sessionIdentity, !connection.isClosed {
@@ -74,7 +74,7 @@ actor ConsoleSession {
     ///
     /// `isInTransaction` decides how a `SELECT` is read. A cursor needs a
     /// transaction, so outside one it gets its own, ended before this returns.
-    func run(_ sql: String, isInTransaction: Bool, rowLimit: Int) async -> ConsoleOutcome {
+    public func run(_ sql: String, isInTransaction: Bool, rowLimit: Int) async -> ConsoleOutcome {
         guard let connection, !connection.isClosed else {
             return .failed("The connection is closed.")
         }
@@ -107,7 +107,7 @@ actor ConsoleSession {
 
     /// Asks the server whether a transaction is open. Nil when the session is
     /// gone, in which case nothing is.
-    func transactionStatus() async -> ServerTransactionStatus? {
+    public func transactionStatus() async -> ServerTransactionStatus? {
         guard let connection, !connection.isClosed else { return nil }
         let reader = PostgresReader(connection: connection, logger: logger)
         do {
@@ -121,7 +121,7 @@ actor ConsoleSession {
     }
 
     /// Drops the session. The next statement opens a new one.
-    func disconnect() async {
+    public func disconnect() async {
         try? await connection?.close()
         connection = nil
         identity = nil

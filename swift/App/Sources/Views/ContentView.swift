@@ -1,5 +1,6 @@
 import SwiftUI
 import LoblollyEngine
+import LoblollyPostgres
 
 /// Three panes: the query on the left, the plan graph in the middle, the
 /// analysis on the right. All three are views onto the same selection, so

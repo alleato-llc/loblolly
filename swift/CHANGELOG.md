@@ -4,6 +4,9 @@
 
 ### Changed
 
+- The database code moved out of the app into a `LoblollyPostgres` package, which
+  the terminal tool shares. Plain `EXPLAIN` now asks for `SUMMARY`, so an
+  estimate reports its planning time.
 - Split into an app target and a `LoblollyEngine` SwiftPM package. The engine
   holds the parser, plan model, diagnostic rules, metric and node vocabularies,
   layout and SQL lexer, and depends only on Foundation. `swift test` now runs
@@ -22,6 +25,12 @@
 
 ### Added
 
+- **A terminal tool.** `loblolly` prints a plan as a short report, and
+  `loblolly --tui` explores one, from a file, standard input or a live query. In
+  `Terminal/`, on the sibling `tint`. See the README.
+- **Stages and pipeline**, in the engine: `ExplainDocument.stages` cuts a plan
+  where one step has to finish before the next, and `QueryPipeline` times the
+  steps from parse to execute. The app does not show either yet.
 - Documentation brought level with the code. `README.md` had drifted furthest:
   its source tree still described the pre-monorepo layout, the test count and
   command predated the engine package, and the theme section still explained

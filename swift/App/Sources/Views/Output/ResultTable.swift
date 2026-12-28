@@ -1,5 +1,6 @@
 import SwiftUI
 import LoblollyEngine
+import LoblollyPostgres
 
 /// The returned rows, as a table that fills its panel.
 ///

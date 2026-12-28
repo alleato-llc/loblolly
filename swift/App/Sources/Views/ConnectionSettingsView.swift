@@ -1,5 +1,6 @@
 import SwiftUI
 import LoblollyEngine
+import LoblollyPostgres
 
 /// Connection editor, shown as a sheet from the toolbar and as the Settings
 /// scene.

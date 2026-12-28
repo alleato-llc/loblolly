@@ -317,6 +317,42 @@ is off by default, and why it never happens for a statement that writes — a
 second `INSERT` can fail on a constraint the first one satisfied, turning a good
 analysis into an error.
 
+## In the terminal
+
+`loblolly` prints a plan in a form meant to be read, and `loblolly --tui`
+explores one. Same engine as the app, so the same findings and figures.
+
+```bash
+cd Terminal && swift build -c release      # .build/release/loblolly
+
+loblolly plan.json                         # a saved plan
+psql -XAt -c "EXPLAIN (ANALYZE, FORMAT JSON) SELECT ..." | loblolly
+loblolly -d postgres://user@host/db -c "SELECT ..."
+loblolly --test-db -f query.sql --tui      # the database in docker/
+```
+
+`--only plan,stages` prints some sections, `--estimate` plans without running,
+and `--help` has the rest. Connections come from options, a URL, or the usual
+`PGHOST`, `PGPASSWORD` and so on; `~/.pgpass` and Unix sockets are not read.
+
+The explorer has four views:
+
+- **Nodes**: the plan tree with each node's share of the work, its metrics, and
+  the part of the query it answers for.
+- **Stages**: the plan cut where one step has to finish before the next can
+  start. This is what the tree does not show: which hash table was built first,
+  and what the sort was waiting for.
+- **Pipeline**: parse, analyse, rewrite, plan, execute, with the time for each.
+  The first three come from the server's `log_parser_stats`, which needs a
+  superuser or a grant, so they are missing for everyone else and for saved
+  plans. They are measured on a second connection.
+- **Findings**: what the diagnostics found. Enter goes to the node.
+
+It is built on the sibling [`tint`](https://github.com/alleato-llc/tint), expected
+beside this repository. Only `Terminal/` needs it. Its colours are the built-in
+Loblolly Dark, or Light with `--light`; other themes are not loaded. Wide
+characters, such as Chinese text in a query, will throw off the columns.
+
 ## The test database
 
 `docker/` builds a deliberately imperfect e-commerce schema — the flaws are
@@ -338,7 +374,8 @@ inspector being read against the wrong text.
 ## Development
 
 ```bash
-cd Engine && swift test          # the analysis suite: 237 tests, ~0.2s
+cd Engine && swift test          # the analysis suite: 245 tests, ~0.2s
+cd ../Terminal && swift test     # the terminal tool; needs ../../../tint
 cd .. && xcodebuild -project Loblolly.xcodeproj -scheme Loblolly build
 ./scripts/check_layering.py
 ./scripts/check_file_shape.py
@@ -347,6 +384,9 @@ cd .. && xcodebuild -project Loblolly.xcodeproj -scheme Loblolly build
 The tests run against plan JSON captured from the real container rather than
 hand-written fixtures, so the parser is exercised against exactly what Postgres
 17 emits.
+
+`Terminal/` has its own tests, which press keys and read the screen that results.
+`Postgres/` has none: it is checked by running it against the container.
 
 That speed comes from the split: `Engine/` is a plain SwiftPM package with no
 dependencies at all, so `swift test` needs no Xcode, no PostgresNIO and no
@@ -427,10 +467,18 @@ swift/
                   classification, console command parsing and transaction state
     Tests/LoblollyEngineTests/  fixtures resolved from the repo root
 
+  Postgres/                     a SwiftPM package, PostgresNIO
+    Sources/LoblollyPostgres/   connecting, EXPLAIN execution, pipeline timing,
+                                the console session, cell decoding
+
+  Terminal/                     a SwiftPM package, PostgresNIO and tint
+    Sources/LoblollyTerminal/   arguments, text report, explorer state
+      Views/                    the explorer's screens
+    Sources/loblolly/           the executable
+
   App/Sources/
     App/          AppModel, panel layout, preferences, console state
-    Database/     PostgresNIO connection, EXPLAIN execution, the console
-                  session, cell decoding, Keychain
+    Database/     Keychain
     Design/       Theme (palette → SwiftUI), ThemeManager, depth model
     Views/        canvas, panes, NSTextView-backed SQL editor
       Canvas/     edges, legend, empty state

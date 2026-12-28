@@ -10,9 +10,8 @@ options:
 packages:
   LoblollyEngine:
     path: Engine
-  PostgresNIO:
-    url: https://github.com/vapor/postgres-nio.git
-    from: 1.33.1
+  LoblollyPostgres:
+    path: Postgres
 
 targets:
   Loblolly:
@@ -39,8 +38,8 @@ targets:
     dependencies:
       - package: LoblollyEngine
         product: LoblollyEngine
-      - package: PostgresNIO
-        product: PostgresNIO
+      - package: LoblollyPostgres
+        product: LoblollyPostgres
     info:
       path: App/Resources/Info.plist
       properties:

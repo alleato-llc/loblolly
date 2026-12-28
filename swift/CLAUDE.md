@@ -2,7 +2,8 @@
 
 ## No business logic in the front end
 
-`App/Sources/Views/` renders. It does not decide.
+`App/Sources/Views/` and `Terminal/Sources/LoblollyTerminal/Views/` render. They
+do not decide.
 
 A view may lay out, colour, animate, size and format for display. It must not
 contain domain knowledge about Postgres or about plans. Concretely, the
@@ -41,7 +42,7 @@ asserted on, which is the practical reason the rule above is a rule.
 
 ### Enforcement
 
-`scripts/check_layering.py` scans `Views/` for the patterns above and fails on a
+`scripts/check_layering.py` scans both `Views/` for the patterns above and fails on a
 match. Run it before committing; it is not a substitute for judgement, but it
 catches the mechanical cases.
 

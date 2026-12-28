@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import LoblollyEngine
+import LoblollyPostgres
 
 /// Central state for the window: the query, the plan derived from it, and the
 /// current selection.

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import LoblollyEngine
+import LoblollyPostgres
 
 /// One thing that happened in the console, in order.
 struct ConsoleEntry: Identifiable, Sendable {

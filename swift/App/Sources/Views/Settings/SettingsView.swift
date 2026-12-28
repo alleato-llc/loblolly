@@ -1,5 +1,6 @@
 import SwiftUI
 import LoblollyEngine
+import LoblollyPostgres
 
 /// The Settings window.
 ///

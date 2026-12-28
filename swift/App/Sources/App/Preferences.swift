@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import LoblollyEngine
+import LoblollyPostgres
 
 /// How the plain-language explanation of a node is presented.
 enum HelpPresentation: String, CaseIterable, Identifiable, Sendable {

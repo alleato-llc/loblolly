@@ -8,6 +8,8 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Added
 
+- `docs/ARCHITECTURE.md`: how to cut a plan into stages, and where the times for
+  parse, analyse and rewrite come from.
 - `LICENSE`: MIT, as in the sibling projects.
 - Seven captured plans in `fixtures/plans/`: a CTE, a scalar InitPlan, a
   sequential scan re-run per row, nodes that never executed, a `BitmapAnd`, a

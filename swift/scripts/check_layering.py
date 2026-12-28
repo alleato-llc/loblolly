@@ -2,7 +2,7 @@
 """Fails when business logic appears in the view layer.
 
 See CLAUDE.md. Views render; they do not decide. This catches the mechanical
-cases -- domain vocabulary and domain thresholds leaking into SwiftUI -- and is
+cases -- domain vocabulary and domain thresholds leaking into SwiftUI or the terminal -- and is
 deliberately impossible to suppress inline, so a hit means restructure.
 """
 
@@ -10,7 +10,11 @@ import re
 import sys
 from pathlib import Path
 
-VIEWS = Path(__file__).resolve().parent.parent / "App" / "Sources" / "Views"
+SWIFT = Path(__file__).resolve().parent.parent
+VIEWS = [
+    SWIFT / "App" / "Sources" / "Views",
+    SWIFT / "Terminal" / "Sources" / "LoblollyTerminal" / "Views",
+]
 
 RED = "\033[31m"
 GREEN = "\033[32m"
@@ -80,18 +84,19 @@ def violations(pattern, exclusion, root):
     for path in sorted(root.rglob("*.swift")):
         for number, line in enumerate(path.read_text().splitlines(), start=1):
             if pattern.search(line) and not (exclusion and exclusion.search(line)):
-                hits.append((path.relative_to(root.parent.parent.parent), number, line))
+                hits.append((path.relative_to(SWIFT), number, line))
     return hits
 
 
 def main():
-    if not VIEWS.is_dir():
-        print(f"{RED}✘ {VIEWS} not found{RESET}", file=sys.stderr)
-        return 1
+    for root in VIEWS:
+        if not root.is_dir():
+            print(f"{RED}✘ {root} not found{RESET}", file=sys.stderr)
+            return 1
 
     failed = False
     for description, pattern, exclusion in RULES:
-        hits = violations(pattern, exclusion, VIEWS)
+        hits = [hit for root in VIEWS for hit in violations(pattern, exclusion, root)]
         if not hits:
             continue
         failed = True
@@ -106,8 +111,8 @@ def main():
         )
         return 1
 
-    rel = VIEWS.relative_to(VIEWS.parent.parent.parent)
-    print(f"{GREEN}✔ layering clean{RESET} — no business logic found in {rel}")
+    names = " or ".join(str(root.relative_to(SWIFT)) for root in VIEWS)
+    print(f"{GREEN}✔ layering clean{RESET} — no business logic found in {names}")
     return 0
 
 

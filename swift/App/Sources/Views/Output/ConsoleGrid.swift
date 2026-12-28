@@ -1,4 +1,5 @@
 import SwiftUI
+import LoblollyPostgres
 
 /// A result set inside the console scrollback.
 ///

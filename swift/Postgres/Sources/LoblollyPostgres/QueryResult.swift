@@ -2,9 +2,9 @@ import Foundation
 
 /// What one run produced: the plan, and the statement's own output if it was
 /// asked for.
-struct ExplainRun: Sendable {
-    let json: String
-    let result: QueryResult?
+public struct ExplainRun: Sendable {
+    public let json: String
+    public let result: QueryResult?
 }
 
 /// Rows returned by running the statement itself.
@@ -14,20 +14,20 @@ struct ExplainRun: Sendable {
 /// rows come from a *second* execution inside the same rolled-back transaction,
 /// which is the honest cost of showing them and the reason it is a setting
 /// rather than something that always happens.
-struct QueryResult: Sendable, Hashable {
-    let columns: [String]
+public struct QueryResult: Sendable, Hashable {
+    public let columns: [String]
     /// A `nil` cell is SQL NULL, which is not the same thing as an empty
     /// string. Postgres draws that distinction and so does the grid.
-    let rows: [[String?]]
+    public let rows: [[String?]]
     /// True when the statement had more rows than the cap and reading stopped.
-    let isTruncated: Bool
+    public let isTruncated: Bool
     /// How long the second execution took, in milliseconds.
-    let duration: Double
+    public let duration: Double
 
-    static let empty = QueryResult(
+    public static let empty = QueryResult(
         columns: [], rows: [], isTruncated: false, duration: 0)
 
-    var isEmpty: Bool { rows.isEmpty }
+    public var isEmpty: Bool { rows.isEmpty }
 
     /// Column widths in points, sized to their contents.
     ///
@@ -36,7 +36,7 @@ struct QueryResult: Sendable, Hashable {
     /// is its width. Capped at both ends -- a narrow column still needs a
     /// readable header, and one `text` field of prose must not push everything
     /// else off the right edge.
-    var columnWidths: [CGFloat] {
+    public var columnWidths: [CGFloat] {
         let glyph: CGFloat = 6.7   // 11pt SF Mono advance
         let padding: CGFloat = 18
 
@@ -49,7 +49,7 @@ struct QueryResult: Sendable, Hashable {
         }
     }
 
-    static let nullPlaceholder = "NULL"
+    public static let nullPlaceholder = "NULL"
 
     // MARK: - Paging
 
@@ -62,12 +62,12 @@ struct QueryResult: Sendable, Hashable {
     /// as long as someone browses -- or re-running the statement per page.
     /// Neither is worth it, so the fetch cap is the real boundary and the pager
     /// says when it was hit.
-    func pageCount(size: Int) -> Int {
+    public func pageCount(size: Int) -> Int {
         guard size > 0 else { return 1 }
         return max(1, Int(ceil(Double(rows.count) / Double(size))))
     }
 
-    func page(_ index: Int, size: Int) -> [(offset: Int, row: [String?])] {
+    public func page(_ index: Int, size: Int) -> [(offset: Int, row: [String?])] {
         guard size > 0, !rows.isEmpty else { return [] }
         let start = min(max(0, index) * size, rows.count)
         let end = min(start + size, rows.count)
@@ -82,7 +82,7 @@ struct QueryResult: Sendable, Hashable {
     /// NULL becomes empty rather than the word "NULL" -- pasting the literal
     /// text into a spreadsheet would turn a missing value into a string that
     /// looks like data.
-    func tabSeparated(rowIndices: [Int], includeHeader: Bool) -> String {
+    public func tabSeparated(rowIndices: [Int], includeHeader: Bool) -> String {
         var lines: [String] = []
         if includeHeader { lines.append(columns.joined(separator: "\t")) }
         for index in rowIndices where rows.indices.contains(index) {
@@ -91,7 +91,7 @@ struct QueryResult: Sendable, Hashable {
         return lines.joined(separator: "\n")
     }
 
-    var allRowIndices: [Int] { Array(rows.indices) }
+    public var allRowIndices: [Int] { Array(rows.indices) }
 
     /// Which rows a copy should take: the selection when there is one, the
     /// visible page otherwise.
@@ -99,7 +99,7 @@ struct QueryResult: Sendable, Hashable {
     /// The selection is a set, and a set has no order — pasting rows in
     /// whatever order the hash produced would be nonsense, so it is sorted back
     /// into table order here.
-    func copyTargets(selection: Set<Int>, page: [Int]) -> [Int] {
+    public func copyTargets(selection: Set<Int>, page: [Int]) -> [Int] {
         selection.isEmpty ? page : selection.sorted()
     }
 }
@@ -108,7 +108,7 @@ struct QueryResult: Sendable, Hashable {
 ///
 /// Each case is a different situation with a different remedy, and "no rows"
 /// shown for all of them would be a lie in three of the four.
-enum QueryResultAbsence: Sendable, Hashable {
+public enum QueryResultAbsence: Sendable, Hashable {
     /// No plan has been run yet.
     case noRun
     /// Plain `EXPLAIN`: the statement was never executed, so there is nothing
@@ -123,7 +123,7 @@ enum QueryResultAbsence: Sendable, Hashable {
     /// It ran and genuinely returned nothing.
     case noRows
 
-    var message: String {
+    public var message: String {
         switch self {
         case .noRun:
             return "Run a query to see its results."

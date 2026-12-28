@@ -1,5 +1,6 @@
 import SwiftUI
 import LoblollyEngine
+import LoblollyPostgres
 
 /// A psql-style console against the configured server.
 ///

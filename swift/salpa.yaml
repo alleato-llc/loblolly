@@ -15,18 +15,20 @@ ecosystem: apple
 product: Loblolly
 version: git # next semver from tags + #major/#minor in the head commit
 
-# VERIFIED. Two suites because they run differently, not because they test
+# VERIFIED. Three suites because they run differently, not because they test
 # different things:
 #
 #   engine   the whole analysis suite as a plain SwiftPM package. No Xcode, no
 #            simulator, no window server. This is the one that matters -- it
 #            passing is what proves Model/Analysis/Layout/Query really are
 #            Foundation-only.
+#   terminal the command-line tool and its explorer, drawn into a buffer.
 #   app      builds the SwiftUI target so a compile break in the UI is caught.
 #            It has no tests of its own: everything testable lives in the
 #            engine by design.
 test:
   engine: swift test --package-path Engine
+  terminal: swift test --package-path Terminal # needs the sibling tint checkout
   app: xcodebuild -project Loblolly.xcodeproj -scheme Loblolly -configuration Debug build
 
 # Static checks. Both fail the build on a hit and are cheap enough to run every

@@ -19,8 +19,9 @@ of it touches a UI framework or a database driver.
 **The host** connects to Postgres, runs the statement, and draws the result. It
 decides nothing about what a plan *means*.
 
-In the Swift implementation those are `swift/Engine/` (a SwiftPM package) and
-`swift/App/`. `swift test` runs the engine with no Xcode, no driver and no
+In the Swift implementation those are `swift/Engine/` (a SwiftPM package), and two
+hosts, `swift/App/` and `swift/Terminal/`, which share `swift/Postgres/` for the
+connection. `swift test` runs the engine with no Xcode, no driver and no
 window server, which is what keeps the boundary honest rather than aspirational.
 
 ## Data flow
@@ -101,6 +102,23 @@ judge.
 per-iteration figures. Neither is scaled by loops before comparing. Three cases
 have nothing to compare: a node with 0 loops never ran, `BitmapAnd` and
 `BitmapOr` always report 0 rows, and `COSTS OFF` leaves no estimate.
+
+**A stage ends where a node has to finish first.** Cut the tree at the children
+that are a `Sort`, `Hash`, `HashAggregate`, `Aggregate` or `SetOp`, at whatever a
+`Bitmap Heap Scan` reads, and at every InitPlan. Each node is then in exactly one
+stage, so stage shares total what node shares do. Number them in the order they
+finish: InitPlans first, a hash join's inner side before its outer, otherwise as
+printed. Two limits to be honest about. A CTE is filled as it is read, so its
+stage overlaps its reader. And the order of two hash builds is the usual one, not
+a recorded one: Postgres may fetch a first outer row before building. `EXPLAIN`
+has no timeline to check against.
+
+**The steps before planning are not in the plan.** `Planning Time` leaves out
+parse, analyse and rewrite. Postgres reports those as `LOG` messages when
+`log_parser_stats` is on. Send `PREPARE x AS …` and use the last message of each
+kind, because the `PREPARE` itself is analysed and rewritten first. `EXPLAIN`
+will not do: it does not report the inner statement's rewrite. Use a separate
+session, so that neither measurement warms the caches for the other.
 
 **Query links are offsets, so they expire.** The plan↔SQL mapping is character
 ranges into one exact string. The moment the query changes they address text

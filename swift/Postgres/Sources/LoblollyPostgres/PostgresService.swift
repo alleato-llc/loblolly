@@ -5,12 +5,12 @@ import NIOSSL
 import PostgresNIO
 import LoblollyEngine
 
-enum PostgresServiceError: LocalizedError {
+public enum PostgresServiceError: LocalizedError {
     case emptyStatement
     case noResult
     case server(String)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .emptyStatement:
             return "There is no statement to explain."
@@ -27,11 +27,11 @@ enum PostgresServiceError: LocalizedError {
 /// Each call opens its own connection and closes it again. A pool would save a
 /// few milliseconds on a query that takes hundreds, and one connection per run
 /// means a cancelled or wedged EXPLAIN can never poison later ones.
-actor PostgresService {
+public actor PostgresService {
 
     private let logger: Logger
 
-    init() {
+    public init() {
         var logger = Logger(label: "dev.loblolly.postgres")
         // PostgresNIO logs every query at debug; that is noise here.
         logger.logLevel = .warning
@@ -42,7 +42,8 @@ actor PostgresService {
 
     private func configuration(
         for settings: ConnectionSettings,
-        password: String?
+        password: String?,
+        channel: (any Channel)? = nil
     ) throws -> PostgresConnection.Configuration {
         let tls: PostgresConnection.Configuration.TLS
         switch settings.tlsMode {
@@ -54,6 +55,21 @@ actor PostgresService {
             tls = .require(try NIOSSLContext(configuration: .clientDefault))
         }
 
+        if let channel {
+            var configuration = PostgresConnection.Configuration(
+                establishedChannel: channel,
+                tls: tls,
+                username: settings.username,
+                password: password,
+                database: settings.database)
+            // The driver did not open this channel, so it does not know the name
+            // the certificate has to match.
+            // An address is not a name, and is refused as one.
+            if (try? SocketAddress(ipAddress: settings.host, port: settings.port)) == nil {
+                configuration.options.tlsServerName = settings.host
+            }
+            return configuration
+        }
         return PostgresConnection.Configuration(
             host: settings.host,
             port: settings.port,
@@ -66,13 +82,15 @@ actor PostgresService {
     private func withConnection<T: Sendable>(
         _ settings: ConnectionSettings,
         password: String?,
+        channel: (any Channel)? = nil,
         body: (PostgresConnection) async throws -> T
     ) async throws -> T {
         let connection: PostgresConnection
         do {
             connection = try await PostgresConnection.connect(
-                on: MultiThreadedEventLoopGroup.singleton.next(),
-                configuration: try configuration(for: settings, password: password),
+                on: channel?.eventLoop ?? MultiThreadedEventLoopGroup.singleton.next(),
+                configuration: try configuration(
+                    for: settings, password: password, channel: channel),
                 id: 1,
                 logger: logger)
         } catch {
@@ -140,7 +158,7 @@ actor PostgresService {
 
     // MARK: - Public API
 
-    func testConnection(_ settings: ConnectionSettings, password: String?) async throws -> ServerInfo {
+    public func testConnection(_ settings: ConnectionSettings, password: String?) async throws -> ServerInfo {
         try await withConnection(settings, password: password) { connection in
             let rows = try await textRows(connection, """
                 SELECT version(),
@@ -176,7 +194,7 @@ actor PostgresService {
     /// worth knowing: it costs roughly double, and the order matters. The plan
     /// is measured first, because collecting rows first would warm the cache
     /// and quietly flatter every timing in the plan being measured.
-    func explain(
+    public func explain(
         sql: String,
         options: ExplainOptions,
         settings: ConnectionSettings,
@@ -243,11 +261,73 @@ actor PostgresService {
         }
     }
 
+    /// Times the steps before planning, by asking the server to `PREPARE` the
+    /// statement with its parser statistics on. The statement is not run.
+    ///
+    /// On a connection of its own. Preparing a statement fills the session's
+    /// catalog caches, which would flatter the planning time of an `EXPLAIN`
+    /// that came after it; and after one, it would be flattered itself.
+    ///
+    /// Never throws. The plan is what was asked for, and it is still good when
+    /// this extra is not to be had.
+    public func pipelineStatistics(
+        sql: String, settings: ConnectionSettings, password: String?
+    ) async -> ServerStatistics {
+        let statement = SQLInspector.strippingExplain(sql)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingTrailingSemicolons()
+        do {
+            // Opened here rather than by the driver, which keeps the channel to
+            // itself and drops the messages this is after.
+            let channel = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+                .connect(host: settings.host, port: settings.port).get()
+            return try await withConnection(
+                settings, password: password, channel: channel
+            ) { connection in
+                try await execute(connection, "BEGIN READ ONLY")
+                try await execute(
+                    connection,
+                    "SET LOCAL statement_timeout = '\(max(1, settings.statementTimeoutSeconds))s'")
+                let path = settings.searchPath.trimmingCharacters(in: .whitespaces)
+                if !path.isEmpty {
+                    try await execute(connection, "SET LOCAL search_path = \(path)")
+                }
+                do {
+                    try await execute(connection, "SET LOCAL log_parser_stats = on")
+                } catch let error as PSQLError
+                    where error.serverInfo?[.sqlState] == "42501" {
+                    return .unavailable(
+                        "Timing parse, analyse and rewrite needs a superuser, or "
+                        + "GRANT SET ON PARAMETER log_parser_stats (Postgres 15 and later).")
+                }
+                try await execute(connection, "SET LOCAL client_min_messages = log")
+
+                let collector = try await NoticeCollector.attach(to: channel)
+                do {
+                    try await execute(connection, "PREPARE loblolly_pipeline AS \(statement)")
+                } catch let error as PSQLError
+                    where error.serverInfo?[.sqlState] == "42601" {
+                    // The same text has just been explained, so what is wrong is
+                    // the kind of statement: EXPLAIN takes a few PREPARE does not.
+                    return .unavailable(
+                        "Postgres cannot time parse, analyse and rewrite for this kind of statement.")
+                }
+                let notices = try await collector.take(on: channel)
+                try await execute(connection, "ROLLBACK")
+                return ServerStatistics(notices: notices)
+            }
+        } catch {
+            return .unavailable(
+                "Parse, analyse and rewrite could not be timed. "
+                + PostgresCellText.message(for: error))
+        }
+    }
+
     /// Slowest statements recorded by `pg_stat_statements`, if it is installed.
     ///
     /// Returns an empty list rather than throwing when the extension is
     /// missing, since it is optional and its absence is not an error.
-    func slowQueries(
+    public func slowQueries(
         settings: ConnectionSettings,
         password: String?,
         limit: Int = 20
