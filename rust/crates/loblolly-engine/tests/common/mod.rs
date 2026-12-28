@@ -33,6 +33,16 @@ pub fn fixture(name: &str) -> ExplainDocument {
         .1
 }
 
+/// The plan captured for a rule: `fires` with its problem, `quiet` after the remedy.
+/// See `scripts/capture_rules.py`.
+pub fn rule_plan(rule: &str, state: &str) -> ExplainDocument {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../fixtures/rules")
+        .join(format!("{rule}.{state}.json"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    parse(&text, None).unwrap()
+}
+
 /// One node as JSON: 100 rows in 1 ms unless `fields` says otherwise.
 pub fn node(kind: &str, fields: &str) -> String {
     // A key given twice counts as its last value.

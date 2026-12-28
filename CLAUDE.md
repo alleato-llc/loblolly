@@ -15,6 +15,9 @@ makes two implementations comparable. Changing them affects every port.
   handful of rule tests whose condition cannot be forced locally — a stale
   visibility map, a trigger, a cold cache — and those say so at the point of
   use.
+- **`fixtures/rules/*.json`** is a pair of captured plans for each rule, one with its
+  problem and one after the remedy. `scripts/capture_rules.py` makes them, in a
+  database of its own. A new rule needs a pair.
 - **`themes/*.json`** is the palette format, shared with the sibling `soroban`
   project. Nine semantic roles plus `isDark`; everything else is derived by the
   implementation.

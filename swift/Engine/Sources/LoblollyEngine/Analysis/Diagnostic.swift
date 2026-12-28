@@ -36,7 +36,7 @@ public enum Severity: Int, Comparable, Sendable, CaseIterable, Codable {
 
 /// Identifies which rule produced a finding, so findings stay stable across
 /// re-analysis and the UI can group or suppress by rule.
-public enum RuleID: String, Sendable, Codable {
+public enum RuleID: String, Sendable, Codable, CaseIterable {
     case hotspot
     case rowMisestimate
     case sequentialScan

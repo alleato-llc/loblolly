@@ -1,11 +1,60 @@
 //! Every rule fires when it should, and not just short of it.
 //!
-//! The plans are minimal and written by hand, so that each states the figure it
-//! is about. Captured plans go through every rule in `scripts/parity.py`.
+//! First on plans captured from Postgres, with each rule's problem and without it.
+//! Then at the limits, on minimal plans written by hand so that each states the
+//! figure it is about.
 
 mod common;
-use common::{finding, fixture, fixtures, node, plan};
+use common::{finding, fixture, fixtures, node, plan, rule_plan};
 use loblolly_engine::{diagnose, PlanSummary, RuleId, Severity};
+
+/// Every rule, by its name in `docs/ARCHITECTURE.md`.
+const RULES: [(RuleId, &str); 18] = [
+    (RuleId::Hotspot, "hotspot"),
+    (RuleId::RowMisestimate, "rowMisestimate"),
+    (RuleId::SequentialScan, "sequentialScan"),
+    (RuleId::DiskSort, "diskSort"),
+    (RuleId::HashSpill, "hashSpill"),
+    (RuleId::TempFiles, "tempFiles"),
+    (RuleId::HeapFetches, "heapFetches"),
+    (RuleId::LossyBitmap, "lossyBitmap"),
+    (RuleId::NestedLoopBlowup, "nestedLoopBlowup"),
+    (RuleId::FilterDiscard, "filterDiscard"),
+    (RuleId::JoinFilterDiscard, "joinFilterDiscard"),
+    (RuleId::ParallelShortfall, "parallelShortfall"),
+    (RuleId::IoBound, "ioBound"),
+    (RuleId::MemoizeIneffective, "memoizeIneffective"),
+    (RuleId::PlanningDominates, "planningDominates"),
+    (RuleId::TriggerOverhead, "triggerOverhead"),
+    (RuleId::JitOverhead, "jitOverhead"),
+    (RuleId::NoAnalyze, "noAnalyze"),
+];
+
+#[test]
+fn every_rule_fires_on_the_real_thing_and_not_once_it_is_dealt_with() {
+    for (rule, name) in RULES {
+        let fires = |state| finding(&rule_plan(name, state), rule).is_some();
+        assert!(fires("fires"), "{name} did not fire");
+        assert!(!fires("quiet"), "{name} still fires after its remedy");
+    }
+}
+
+#[test]
+fn the_work_mem_advised_for_a_sort_is_enough_for_it() {
+    // The quiet plan is the same sort with exactly that much.
+    let quiet = rule_plan("diskSort", "quiet");
+    let (_, given) = quiet
+        .settings
+        .iter()
+        .find(|(name, _)| name == "work_mem")
+        .unwrap();
+    let found = finding(&rule_plan("diskSort", "fires"), RuleId::DiskSort).unwrap();
+    let advice = found.recommendation.unwrap();
+    assert!(
+        advice.contains(&format!("work_mem = '{given}'")),
+        "{advice}"
+    );
+}
 
 /// The severity a rule gives a plan of one node, if it fires.
 fn severity(rule: RuleId, kind: &str, fields: &str) -> Option<Severity> {

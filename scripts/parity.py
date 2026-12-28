@@ -154,7 +154,7 @@ def mutate(plan, rng):
 
 def cases(options, directory):
     fixtures = sorted((ROOT / "fixtures/plans").glob("*.json"))
-    for path in fixtures:
+    for path in fixtures + sorted((ROOT / "fixtures/rules").glob("*.json")):
         yield path.stem, [str(path)]
     rng = random.Random(options.seed)
     for number in range(options.mutations):

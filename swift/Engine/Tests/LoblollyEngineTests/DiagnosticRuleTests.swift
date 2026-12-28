@@ -10,11 +10,10 @@ import Testing
 /// (that they stay silent without ANALYZE). Fourteen of the eighteen had no
 /// test that they ever fire at all.
 ///
-/// Where a condition could be forced against the real container it was, and
-/// the plan is a captured fixture (`Samples/rule-*.json`). Where it could not —
-/// a stale visibility map, a trigger, a cold cache — the plan is hand-built and
-/// says why. Those are unit tests of rule arithmetic, and a minimal plan states
-/// the input more clearly than a large real one anyway.
+/// Every rule has two plans captured from Postgres in `fixtures/rules/`: one with
+/// its problem, and one after the remedy. The hand-built plans further down are
+/// unit tests of rule arithmetic, where a minimal plan states the input more
+/// clearly than a large real one.
 @Suite("Diagnostic rules")
 struct DiagnosticRuleTests {
 
@@ -31,6 +30,28 @@ struct DiagnosticRuleTests {
         let match = findings.first { $0.rule == rule }
         #expect(match != nil, comment ?? "\(rule) did not fire")
         return match
+    }
+
+    // MARK: Every rule, on real plans
+
+    /// A new rule fails here until `scripts/capture_rules.py` has a plan for it.
+    @Test("Fires on the real thing, and not once it is dealt with",
+          arguments: RuleID.allCases)
+    func firesOnlyWhileThereIsAProblem(rule: RuleID) throws {
+        let before = DiagnosticEngine.analyze(try Fixtures.rulePlan(rule, fires: true))
+        let after = DiagnosticEngine.analyze(try Fixtures.rulePlan(rule, fires: false))
+        #expect(before.contains { $0.rule == rule })
+        #expect(!after.contains { $0.rule == rule })
+    }
+
+    /// The quiet plan is the same sort with exactly the `work_mem` advised.
+    @Test("The work_mem advised for a sort is enough for it")
+    func advisedWorkMemIsEnough() throws {
+        let findings = DiagnosticEngine.analyze(try Fixtures.rulePlan(.diskSort, fires: true))
+        let advice = findings.first { $0.rule == .diskSort }?.recommendation
+        let setting = try Fixtures.rulePlan(.diskSort, fires: false).settings["work_mem"]
+        let workMem = try #require(setting)
+        #expect(advice?.contains("work_mem = '\(workMem)'") == true)
     }
 
     // MARK: Rules with a captured real plan
@@ -86,10 +107,8 @@ struct DiagnosticRuleTests {
         #expect(NodeGuide.explain(loop).whatToWatch.contains("inner side"))
     }
 
-    // MARK: Rules whose condition cannot be forced locally
+    // MARK: Arithmetic, on minimal plans
 
-    /// Needs a stale visibility map, which means writing then not vacuuming —
-    /// not reproducible inside a rolled-back EXPLAIN.
     @Test("heapFetches fires when an index-only scan visits the heap")
     func heapFetches() throws {
         let json = """
@@ -106,8 +125,6 @@ struct DiagnosticRuleTests {
         #expect(found?.severity == .moderate)
     }
 
-    /// A lossy bitmap needs the bitmap to outgrow work_mem mid-scan; the
-    /// planner kept choosing an exact one on this data.
     @Test("lossyBitmap fires when the bitmap degrades to page granularity")
     func lossyBitmap() throws {
         let json = """
@@ -168,7 +185,6 @@ struct DiagnosticRuleTests {
         #expect(found?.metric == "1%")
     }
 
-    /// Needs a cold cache, which a warm container will not give.
     @Test("ioBound fires when a node spends its time waiting on reads")
     func ioBound() throws {
         let json = """
@@ -196,8 +212,6 @@ struct DiagnosticRuleTests {
         #expect(found?.recommendation?.contains("prepared statement") == true)
     }
 
-    /// Would need a trigger on the test schema, which the seed deliberately
-    /// does not create.
     @Test("triggerOverhead fires when triggers take a real share of runtime")
     func triggerOverhead() throws {
         let json = """

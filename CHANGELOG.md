@@ -12,6 +12,11 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
   `rust/CHANGELOG.md`.
 - `scripts/parity.py`: runs both implementations on the fixtures, on thousands of
   altered copies of them, and on the sample queries, and compares the reports.
+- `fixtures/rules/`: for each of the eighteen rules, a plan captured with its problem
+  and one captured after the remedy. Both implementations test that the rule fires
+  on the first and not on the second, and `scripts/parity.py` compares their reports
+  on all of them. Seven rules had only been tried on hand-written plans.
+  `scripts/capture_rules.py` makes them.
 - `docs/ARCHITECTURE.md`: how to cut a plan into stages, and where the times for
   parse, analyse and rewrite come from.
 - `LICENSE`: MIT, as in the sibling projects.

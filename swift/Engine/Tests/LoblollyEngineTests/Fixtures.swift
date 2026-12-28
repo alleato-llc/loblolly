@@ -42,6 +42,14 @@ enum Fixtures {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
+    /// The plan captured for a rule, with its problem or after the remedy. See
+    /// `scripts/capture_rules.py`.
+    static func rulePlan(_ rule: RuleID, fires: Bool) throws -> ExplainDocument {
+        let name = "\(rule.rawValue).\(fires ? "fires" : "quiet").json"
+        let url = repositoryRoot.appendingPathComponent("fixtures/rules/\(name)")
+        return try ExplainParser.parse(json: String(contentsOf: url, encoding: .utf8))
+    }
+
     static func document(_ name: String, query: String? = nil) throws -> ExplainDocument {
         try ExplainParser.parse(json: plan(name), query: query)
     }
