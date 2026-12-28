@@ -84,6 +84,13 @@ does not. Dividing by execution time makes a parallel plan's shares total well
 over 100%. Divide by the summed exclusive times instead; for a serial plan the
 two are identical.
 
+**Times are rounded to a microsecond per loop.** `Actual Total Time` has three
+decimals, so an indexed lookup that takes less than half a microsecond is printed
+as 0.000 however often it ran. 200,000 of them, measured at around 100 ms, came out
+as nothing, and subtraction leaves that time with the nested loop above. So
+`nestedLoopBlowup` can stay silent and `hotspot` blame the join. The plan does not
+hold what would put it right; do not guess at it.
+
 **`Actual Loops` means two different things.** Inside a `Gather` subtree it
 counts *processes* that ran the node once each, and the reported rows and times
 are per-process averages. Everywhere else it counts genuine re-execution. The
@@ -157,8 +164,8 @@ the direction that does damage. Rows below are totals across loops.
 | `sequentialScan` | a seq scan reads ≥10k rows and discards ≥90% |
 | `diskSort` | `Sort Method` contains "external" |
 | `hashSpill` | `Hash Batches` > 1 |
-| `tempFiles` | temp blocks written with no sort or hash spill, here or in a hash just beneath, to explain them |
-| `heapFetches` | an index-only scan hits the heap for ≥10% of rows |
+| `tempFiles` | ≥1MB of temp blocks written with no sort or hash spill, here or in a hash just beneath, to explain them |
+| `heapFetches` | an index-only scan hits the heap ≥1000 times, for ≥10% of rows |
 | `lossyBitmap` | `Lossy Heap Blocks` > 0 and a recheck removed rows (some indexes recheck even an exact bitmap) |
 | `nestedLoopBlowup` | inner side re-run ≥10k times and costing real time |
 | `filterDiscard` | any node but a seq scan discards ≥10k rows and ≥90% of what it reads |

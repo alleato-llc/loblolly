@@ -117,7 +117,7 @@ struct DiagnosticRuleTests {
               "Index Name": "orders_pkey",
               "Startup Cost": 0, "Total Cost": 100, "Plan Rows": 1000, "Plan Width": 8,
               "Actual Startup Time": 0, "Actual Total Time": 50,
-              "Actual Rows": 1000, "Actual Loops": 1, "Heap Fetches": 800}}]
+              "Actual Rows": 10000, "Actual Loops": 1, "Heap Fetches": 8000}}]
             """
         let found = try expectFires(.heapFetches, in: try findings(json))
         #expect(found?.recommendation?.contains("VACUUM") == true)
@@ -183,6 +183,9 @@ struct DiagnosticRuleTests {
             """
         let found = try expectFires(.memoizeIneffective, in: try findings(json))
         #expect(found?.metric == "1%")
+        // The keys come from the outer side. Analyzing the inner relation, tried on
+        // a real server, changes nothing.
+        #expect(found?.recommendation?.contains("outer side") == true)
     }
 
     @Test("ioBound fires when a node spends its time waiting on reads")
@@ -248,6 +251,23 @@ struct DiagnosticRuleTests {
     }
 
     // MARK: Quiet when they should be
+
+    @Test("Heap fetches and temporary files need an amount worth a word", arguments: [
+        ("Index Only Scan", "\"Heap Fetches\": 999", RuleID.heapFetches, false),
+        ("Index Only Scan", "\"Heap Fetches\": 1000", .heapFetches, true),
+        ("Materialize", "\"Temp Written Blocks\": 127", .tempFiles, false),
+        ("Materialize", "\"Temp Written Blocks\": 128", .tempFiles, true)
+    ])
+    func smallAmounts(type: String, field: String, rule: RuleID, fires: Bool) throws {
+        let json = """
+            [{"Plan": {
+              "Node Type": "\(type)",
+              "Startup Cost": 0, "Total Cost": 100, "Plan Rows": 1000, "Plan Width": 8,
+              "Actual Startup Time": 0, "Actual Total Time": 50,
+              "Actual Rows": 1000, "Actual Loops": 1, \(field)}}]
+            """
+        #expect(try findings(json).contains { $0.rule == rule } == fires)
+    }
 
     /// The mirror of the above: a healthy plan must produce nothing. A rule
     /// that fires on everything is as useless as one that never fires.

@@ -40,6 +40,11 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Changed
 
+- Three rules, after trying all of them on a real server. `heapFetches` needs 1,000
+  fetches and `tempFiles` 1 MB: they used to report a scan of one row, and 8 kB.
+  `memoizeIneffective` advised analyzing the inner relation, which does nothing; it
+  now names the outer side, where the cache's keys come from. `docs/ARCHITECTURE.md`
+  has these, and why `nestedLoopBlowup` misses very fast lookups.
 - `docs/ARCHITECTURE.md` corrected after an audit of the Swift implementation
   (`swift/AUDIT.md`). It listed `Materialize`, `WindowAgg` and `RecursiveUnion`
   as stopping a `LIMIT`; they stream. `lossyBitmap` and `filterDiscard` were

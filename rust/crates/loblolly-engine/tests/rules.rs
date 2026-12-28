@@ -192,7 +192,13 @@ fn limits_on_a_single_node() {
         (
             TempFiles,
             "Materialize",
-            r#""Temp Written Blocks": 1"#,
+            r#""Temp Written Blocks": 127"#,
+            None,
+        ),
+        (
+            TempFiles,
+            "Materialize",
+            r#""Temp Written Blocks": 128"#,
             Some(Low),
         ),
         (
@@ -204,27 +210,39 @@ fn limits_on_a_single_node() {
         (
             TempFiles,
             "Sort",
-            r#""Temp Written Blocks": 1, "Sort Method": "external merge""#,
+            r#""Temp Written Blocks": 128, "Sort Method": "external merge""#,
             None,
         ),
-        (HeapFetches, "Index Only Scan", r#""Heap Fetches": 9"#, None),
+        // Just short of a tenth, and then nearly all of too few.
         (
             HeapFetches,
             "Index Only Scan",
-            r#""Heap Fetches": 10"#,
+            r#""Actual Rows": 20000, "Heap Fetches": 1999"#,
+            None,
+        ),
+        (
+            HeapFetches,
+            "Index Only Scan",
+            r#""Actual Rows": 1000, "Heap Fetches": 999"#,
+            None,
+        ),
+        (
+            HeapFetches,
+            "Index Only Scan",
+            r#""Actual Rows": 10000, "Heap Fetches": 1000"#,
             Some(Low),
         ),
         (
             HeapFetches,
             "Index Only Scan",
-            r#""Heap Fetches": 50"#,
+            r#""Actual Rows": 10000, "Heap Fetches": 5000"#,
             Some(Moderate),
         ),
-        // A total, where rows are per loop: 736 of 40,000.
+        // A total, where rows are per loop: 1,500 of 40,000.
         (
             HeapFetches,
             "Index Only Scan",
-            r#""Heap Fetches": 736, "Actual Rows": 200, "Actual Loops": 200"#,
+            r#""Heap Fetches": 1500, "Actual Rows": 200, "Actual Loops": 200"#,
             None,
         ),
         (

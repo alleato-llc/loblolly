@@ -6,6 +6,11 @@ use crate::model::document::ExplainDocument;
 use crate::model::kind::NodeKind;
 use crate::model::node::PlanNode;
 
+/// Heap fetches below which there is no time to be won, whatever their share.
+const MIN_HEAP_FETCHES: f64 = 1_000.0;
+/// 1 MB of temporary files. Less is a buffer being flushed, not a problem.
+const MIN_TEMP_BLOCKS: i64 = 128;
+
 pub fn findings(node: &PlanNode, document: &ExplainDocument) -> Vec<Diagnostic> {
     [
         disk_sort(node, document),
@@ -133,7 +138,7 @@ fn temp_files(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic>
     // other side out to match them.
     let explained =
         node.metrics.sort_method.is_some() || spilled(node) || document.children(node).any(spilled);
-    if own.temp_written <= 0 || explained {
+    if own.temp_written < MIN_TEMP_BLOCKS || explained {
         return None;
     }
     let size = blocks(own.temp_written);
@@ -158,7 +163,7 @@ fn temp_files(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic>
 
 fn heap_fetches(node: &PlanNode) -> Option<Diagnostic> {
     let metrics = &node.metrics;
-    let fetches = metrics.heap_fetches.filter(|&fetches| fetches > 0.0)?;
+    let fetches = metrics.heap_fetches.filter(|&n| n >= MIN_HEAP_FETCHES)?;
     if node.kind != NodeKind::IndexOnlyScan {
         return None;
     }
@@ -295,8 +300,8 @@ fn memoize(node: &PlanNode) -> Option<Diagnostic> {
             ),
         )
         .advise(
-            "Distinct-value estimates on the cache key are probably wrong. ANALYZE the inner \
-             relation.",
+            "Distinct-value estimates on the cache key are probably wrong. ANALYZE the tables \
+             the key comes from, on the outer side of the join.",
         ),
     )
 }

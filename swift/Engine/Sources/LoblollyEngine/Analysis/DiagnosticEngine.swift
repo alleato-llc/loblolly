@@ -16,6 +16,11 @@ enum Threshold {
     /// Fraction of an index-only scan's rows that may miss the visibility map
     /// before it stops being "index only" in any useful sense.
     public static let heapFetchRatio = 0.10
+    /// Below this, however large the ratio, there is no time to be won.
+    public static let heapFetchMin = 1_000.0
+
+    /// 1MB of temporary files. Less is a buffer being flushed, not a problem.
+    public static let tempMinBlocks = 128
 
     /// Blocks read from disk before I/O is worth attributing.
     public static let ioMinBlocks = 1_000

@@ -62,7 +62,7 @@ extension DiagnosticEngine {
         // The batches belong to the Hash, but it is the join above it that
         // writes the probe side out to match them.
         let hashChildSpilled = node.children.contains { ($0.metrics.hashBatches ?? 1) > 1 }
-        if temp > 0, metrics.sortMethod == nil, (metrics.hashBatches ?? 1) <= 1,
+        if temp >= Threshold.tempMinBlocks, metrics.sortMethod == nil, (metrics.hashBatches ?? 1) <= 1,
            !hashChildSpilled {
             findings.append(Diagnostic(
                 rule: .tempFiles,
@@ -79,7 +79,8 @@ extension DiagnosticEngine {
         }
 
         // --- Index-only scans that are not index-only -----------------------
-        if node.kind == .indexOnlyScan, let fetches = metrics.heapFetches, fetches > 0 {
+        if node.kind == .indexOnlyScan, let fetches = metrics.heapFetches,
+           fetches >= Threshold.heapFetchMin {
             // `Heap Fetches` is a total where the row counts are per loop, and it
             // counts rows the filter went on to discard.
             let perLoop = (metrics.actualRows ?? metrics.planRows)
@@ -182,7 +183,8 @@ extension DiagnosticEngine {
                             cache is costing more to maintain than it saves.
                             """,
                         recommendation: "Distinct-value estimates on the cache key are "
-                            + "probably wrong. ANALYZE the inner relation.",
+                            + "probably wrong. ANALYZE the tables the key comes from, on the "
+                            + "outer side of the join.",
                         nodeID: node.id,
                         metric: Fmt.percent(hitRatio)))
                 }

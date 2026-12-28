@@ -173,7 +173,7 @@ def memoize_ineffective():
     """)
     query = "SELECT count(l.v) FROM asker a JOIN lookup l ON l.id = a.k"
     before = explain(query)
-    # The side the keys come from. Analyzing the inner relation changes nothing.
+    # The side the keys come from, as the finding says.
     psql("ANALYZE asker;")
     return before, explain(query)
 

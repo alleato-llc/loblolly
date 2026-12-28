@@ -42,9 +42,9 @@ struct DiagnosticRankingTests {
 
     @Test("Heap fetches are compared with every loop's rows")
     func heapFetchesAcrossLoops() throws {
-        // 736 fetches against 200 rows looks total; against 40,000 it is 2%.
+        // 1,500 fetches against 200 rows looks total; against 40,000 it is 4%.
         #expect(!(try findings(scan(
-            "\"Index Name\": \"i\", \"Heap Fetches\": 736",
+            "\"Index Name\": \"i\", \"Heap Fetches\": 1500",
             rows: 200, loops: 200, type: "Index Only Scan")))
             .contains { $0.rule == .heapFetches })
     }
