@@ -13,7 +13,8 @@ view:
 | Not in a view | Where it goes | Existing example |
 |---|---|---|
 | EXPLAIN JSON key names (`"Actual Rows"`, `"Hash Cond"`) | `Model` accessors | `PlanNode.outputColumns`, `PlanNode.conditionKeys` |
-| Thresholds that decide severity (`factor >= 10`) | `Analysis` | `ExplainDocument.estimateSeverity(for:)` |
+| Thresholds that decide severity (`factor >= 100`) | `Analysis` | `ExplainDocument.estimateSeverity(for:)` |
+| Where a rule starts to fire, which people can change | `Analysis` | `RuleSettings` |
 | Filtering or sorting any collection | `Analysis` / `Model` | `NodeGuide.search(_:)`, `PlanBreakdown.rows(for:order:)`, `MetricGuide.unmodelledFields(of:)`, `ExplainDocument.sortedSettings` |
 | Parsing server output | `Model` | `ServerInfo.shortVersion` |
 | Colour derivation from a palette | `Model` | `Palette.textTertiary`, `Palette.heat(_:)` |

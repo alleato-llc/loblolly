@@ -38,7 +38,7 @@ const features = [
 
 // The catalogue in docs/ARCHITECTURE.md, condensed. Keep the two in step.
 const rules = [
-  ["hotspot", "a node is at least 25% of the plan's work and 1 ms, in a plan with more than one node"],
+  ["hotspot", "a node is at least 25% of the plan's work and 1 ms, in a plan with more than one node and a run of 10 ms or more"],
   ["rowMisestimate", "the estimate is off by 10x or more on at least 100 rows, and a <code>LIMIT</code> does not explain it"],
   ["sequentialScan", "a sequential scan reads at least 10k rows and discards 90% of them"],
   ["diskSort", "<code>Sort Method</code> says the sort was external"],
@@ -53,8 +53,8 @@ const rules = [
   ["ioBound", "at least 1000 blocks were read, and waiting took 30% of the node's time"],
   ["memoizeIneffective", "a cache hit ratio below 50% over at least 1000 lookups"],
   ["planningDominates", "planning took longer than execution, and more than 5 ms"],
-  ["triggerOverhead", "triggers took at least 10% of the run"],
-  ["jitOverhead", "JIT compilation took at least 20% of the run"],
+  ["triggerOverhead", "triggers took at least 10% of a run of 10 ms or more"],
+  ["jitOverhead", "JIT compilation took at least 20% of a run of 10 ms or more"],
   ["noAnalyze", "the plan holds estimates only"],
 ];
 ---
@@ -182,7 +182,8 @@ const rules = [
       <p class="sub">
         What it looks for, and when each rule fires. The thresholds are
         judgement, written down in <code>docs/ARCHITECTURE.md</code> so they
-        can be argued with.
+        can be argued with. The command-line tools let you move them, or turn a
+        rule off.
       </p>
       <div class="cmp-scroll">
         <table class="cmp">

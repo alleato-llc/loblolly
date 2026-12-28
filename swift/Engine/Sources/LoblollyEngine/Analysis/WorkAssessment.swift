@@ -6,12 +6,7 @@ import Foundation
 /// reason `estimateSeverity` is: three copies of a threshold drift apart.
 extension ExplainDocument {
 
-    public static let hotspotShare = 0.25
     public static let severeHotspotShare = 0.50
-    /// A node has to have taken real time before its share means anything.
-    /// Without this, a trivial plan reports "100% of the plan's work" for
-    /// 0.03 ms of index lookup.
-    public static let hotspotMinTime = 1.0
 
     /// Whether a node is a hotspot, and how much of one.
     ///
@@ -20,11 +15,12 @@ extension ExplainDocument {
     /// something is wrong.
     public func hotspotSeverity(for node: PlanNode) -> Severity? {
         // On a one-node plan that node is always 100%, true and useless.
-        guard hasActuals, allNodes.count > 1,
-              (node.metrics.exclusiveTime ?? 0) >= Self.hotspotMinTime
+        guard !rules.isOff(.hotspot), hasActuals, allNodes.count > 1,
+              (totalTime ?? 0) >= rules.shortQuery,
+              (node.metrics.exclusiveTime ?? 0) >= rules[.hotspotTime]
         else { return nil }
         let share = timeShare(of: node)
-        guard share >= Self.hotspotShare else { return nil }
+        guard share >= rules[.hotspotShare] else { return nil }
         return share >= Self.severeHotspotShare ? .moderate : .low
     }
 

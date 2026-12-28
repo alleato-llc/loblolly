@@ -35,7 +35,11 @@ pub fn lines(explorer: &Explorer, theme: &Theme, columns: usize) -> Vec<Line<'st
         View::Stages => page.stage(explorer.stage()),
         View::Pipeline => page.step(explorer.step()),
         View::Findings => match explorer.finding() {
-            Some(finding) => page.finding(finding),
+            Some(finding) => {
+                page.finding(finding);
+                page.blank();
+                page.rules_note();
+            }
             None => page.overview(),
         },
     }
@@ -159,6 +163,14 @@ impl Page<'_> {
         for paragraph in &self.explorer.plan.summary.paragraphs {
             self.text(paragraph, self.theme.secondary());
             self.blank();
+        }
+        self.rules_note();
+    }
+
+    /// Why the findings may not be the ones somebody else sees.
+    fn rules_note(&mut self) {
+        if let Some(note) = self.explorer.plan.document.rules.note() {
+            self.text(&note, self.theme.faint());
         }
     }
 

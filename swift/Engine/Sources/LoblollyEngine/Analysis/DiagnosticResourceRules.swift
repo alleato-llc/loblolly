@@ -62,7 +62,7 @@ extension DiagnosticEngine {
         // The batches belong to the Hash, but it is the join above it that
         // writes the probe side out to match them.
         let hashChildSpilled = node.children.contains { ($0.metrics.hashBatches ?? 1) > 1 }
-        if temp >= Threshold.tempMinBlocks, metrics.sortMethod == nil, (metrics.hashBatches ?? 1) <= 1,
+        if Double(temp) >= document.rules[.tempMegabytes] * 128, metrics.sortMethod == nil, (metrics.hashBatches ?? 1) <= 1,
            !hashChildSpilled {
             findings.append(Diagnostic(
                 rule: .tempFiles,
@@ -80,7 +80,7 @@ extension DiagnosticEngine {
 
         // --- Index-only scans that are not index-only -----------------------
         if node.kind == .indexOnlyScan, let fetches = metrics.heapFetches,
-           fetches >= Threshold.heapFetchMin {
+           fetches >= document.rules[.heapFetches] {
             // `Heap Fetches` is a total where the row counts are per loop, and it
             // counts rows the filter went on to discard.
             let perLoop = (metrics.actualRows ?? metrics.planRows)
@@ -88,7 +88,7 @@ extension DiagnosticEngine {
                 + (metrics.rowsRemovedByIndexRecheck ?? 0)
             let rows = max(metrics.acrossLoops(perLoop) ?? perLoop, 1)
             let ratio = fetches / rows
-            if ratio >= Threshold.heapFetchRatio {
+            if ratio >= document.rules[.heapFetchShare] {
                 findings.append(Diagnostic(
                     rule: .heapFetches,
                     severity: ratio >= 0.5 ? .moderate : .low,
@@ -146,11 +146,11 @@ extension DiagnosticEngine {
         }
 
         // --- Waiting on disk -------------------------------------------------
-        if metrics.exclusiveBuffers.totalRead >= Threshold.ioMinBlocks {
+        if Double(metrics.exclusiveBuffers.totalRead) >= document.rules[.ioBlocks] {
             let readTime = metrics.exclusiveIOReadTime ?? 0
             let exclusive = metrics.exclusiveTime ?? 0
             let ioShare = exclusive > 0 ? readTime / exclusive : 0
-            if readTime > 0, ioShare >= Threshold.ioTimeShare {
+            if readTime > 0, ioShare >= document.rules[.ioShare] {
                 findings.append(Diagnostic(
                     rule: .ioBound,
                     severity: ioShare >= 0.6 ? .moderate : .low,
@@ -171,9 +171,9 @@ extension DiagnosticEngine {
             let hits = node.raw["Cache Hits"]?.doubleValue ?? 0
             let misses = node.raw["Cache Misses"]?.doubleValue ?? 0
             let lookups = hits + misses
-            if lookups >= 1_000 {
+            if lookups >= document.rules[.memoizeLookups] {
                 let hitRatio = hits / lookups
-                if hitRatio < Threshold.memoizeHitRatio {
+                if hitRatio < document.rules[.memoizeHitRatio] {
                     findings.append(Diagnostic(
                         rule: .memoizeIneffective,
                         severity: .low,

@@ -48,7 +48,12 @@ impl Report<'_> {
             })
             .map(|lines| lines.join("\n"))
             .collect();
-        sections.join("\n\n")
+        let mut text = sections.join("\n\n");
+        if let Some(note) = self.plan.document.rules.note() {
+            text += "\n\n";
+            text += &self.wrapped(&note, FAINT, 0).join("\n");
+        }
+        text
     }
 
     // --- Sections, as lines ---

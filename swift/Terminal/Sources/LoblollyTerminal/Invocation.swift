@@ -15,6 +15,15 @@ public struct Invocation: Equatable {
         case summary, pipeline, plan, stages, findings
     }
 
+    /// Where the rules' settings come from.
+    public enum RulesSource: Equatable {
+        /// `~/.config/loblolly/rules.json`, if there is one.
+        case usualFile
+        case file(path: String)
+        /// As they come, whatever a file says.
+        case defaults
+    }
+
     /// The parts of the connection given as options. The rest comes from the
     /// environment; see `Connection`.
     public struct ConnectionOptions: Equatable {
@@ -35,6 +44,7 @@ public struct Invocation: Equatable {
     public var color = true
     public var lightTheme = false
     public var showHelp = false
+    public var rules = RulesSource.usualFile
 
     public init(arguments: [String]) throws {
         var rest = arguments[...]
@@ -61,6 +71,8 @@ public struct Invocation: Equatable {
             case "--estimate": analyze = false
             case "--no-color": color = false
             case "--light": lightTheme = true
+            case "--default-rules": try setRules(.defaults)
+            case "--rules": try setRules(.file(path: value(for: option, inline: inline)))
             case "--test-db": connection.useTestDatabase = true
             case "-c", "--command":
                 try setSource(.sql(value(for: option, inline: inline)))
@@ -100,6 +112,13 @@ public struct Invocation: Equatable {
         source = new
     }
 
+    private mutating func setRules(_ new: RulesSource) throws {
+        guard rules == .usualFile else {
+            throw UsageError("Give --rules or --default-rules once, and not both.")
+        }
+        rules = new
+    }
+
     static let help = """
         loblolly: read a Postgres query plan in the terminal
 
@@ -116,6 +135,10 @@ public struct Invocation: Equatable {
               --timeout N    give up on a query after N seconds (default 60)
               --light        use the light theme in --tui
               --no-color     plain text (also NO_COLOR, or when piped)
+              --rules PATH   take the rules' settings from this file, and not from
+                             ~/.config/loblolly/rules.json
+              --default-rules
+                             apply the rules as they come, whatever a file says
               --help         show this
 
         Connection, for -c and -f:

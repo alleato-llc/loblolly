@@ -68,6 +68,15 @@ pub struct Args {
     #[arg(long)]
     pub no_color: bool,
 
+    /// Take the rules' settings from this file, and not from
+    /// ~/.config/loblolly/rules.json
+    #[arg(long, value_name = "PATH", conflicts_with = "default_rules")]
+    pub rules: Option<String>,
+
+    /// Apply the rules as they come, whatever a file says
+    #[arg(long)]
+    pub default_rules: bool,
+
     /// Server to connect to
     #[arg(short = 'h', long, help_heading = "Connection")]
     pub host: Option<String>,

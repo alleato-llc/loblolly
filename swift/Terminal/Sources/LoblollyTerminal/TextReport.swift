@@ -14,7 +14,7 @@ struct TextReport {
     }
 
     func text(sections: [Invocation.Section]) -> String {
-        sections.map { section in
+        let text = sections.map { section in
             switch section {
             case .summary:  return summary
             case .pipeline: return pipeline
@@ -25,6 +25,8 @@ struct TextReport {
         }
         .map { $0.joined(separator: "\n") }
         .joined(separator: "\n\n")
+        guard let note = plan.document.rules.note else { return text }
+        return text + "\n\n" + wrapped(note, ink: .faint).joined(separator: "\n")
     }
 
     // MARK: - Sections

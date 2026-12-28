@@ -1,6 +1,7 @@
 use super::json::{self, Object};
 use super::node::{BufferUsage, PlanNode};
-use crate::analysis::diagnostic::Severity;
+use crate::analysis::diagnostic::{RuleId, Severity};
+use crate::analysis::rule_settings::{RuleLimit, RuleSettings};
 use std::collections::{HashMap, HashSet};
 
 /// A trigger that fired while the statement ran.
@@ -35,6 +36,11 @@ pub struct ExplainDocument {
     /// The exclusive times added up. Shares are of this and not of the clock,
     /// which parallel workers would take past 100%.
     pub total_work: f64,
+
+    /// Which rules to apply, and from where. Here and not an argument to
+    /// `diagnose`, because a node's badge and the summary go by them too, and must
+    /// not say otherwise than the findings.
+    pub rules: RuleSettings,
 }
 
 impl ExplainDocument {
@@ -190,12 +196,13 @@ impl ExplainDocument {
     pub fn estimate_severity(&self, node: &PlanNode) -> Option<Severity> {
         let metrics = &node.metrics;
         let factor = metrics.estimation_factor?;
-        if !self.estimate_error_is_genuine(node) {
+        if self.rules.is_off(RuleId::RowMisestimate) || !self.estimate_error_is_genuine(node) {
             return None;
         }
-        // 20x off on five rows is noise.
         let rows = metrics.actual_rows.unwrap_or(0.0).max(metrics.plan_rows);
-        if factor < 10.0 || rows < 100.0 {
+        if factor < self.rules.limit(RuleLimit::MisestimateFactor)
+            || rows < self.rules.limit(RuleLimit::MisestimateRows)
+        {
             return None;
         }
         // Too high an estimate wastes some memory. Too low a one is what runs a
@@ -212,8 +219,15 @@ impl ExplainDocument {
     /// moderate: some node always does, also in a plan that could not be better.
     pub fn hotspot_severity(&self, node: &PlanNode) -> Option<Severity> {
         let share = self.time_share(node);
-        let took_time = node.metrics.exclusive_time.unwrap_or(0.0) >= 1.0;
-        if !self.has_actuals() || self.nodes.len() < 2 || !took_time || share < 0.25 {
+        let time = node.metrics.exclusive_time.unwrap_or(0.0);
+        let limit = |limit| self.rules.limit(limit);
+        if self.rules.is_off(RuleId::Hotspot)
+            || !self.has_actuals()
+            || self.nodes.len() < 2
+            || time < limit(RuleLimit::HotspotTime)
+            || share < limit(RuleLimit::HotspotShare)
+            || self.total_time().unwrap_or(0.0) < self.rules.short_query()
+        {
             return None;
         }
         Some(if share >= 0.5 {

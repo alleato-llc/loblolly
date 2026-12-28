@@ -8,31 +8,10 @@ mod common;
 use common::{finding, fixture, fixtures, node, plan, rule_plan};
 use loblolly_engine::{diagnose, PlanSummary, RuleId, Severity};
 
-/// Every rule, by its name in `docs/ARCHITECTURE.md`.
-const RULES: [(RuleId, &str); 18] = [
-    (RuleId::Hotspot, "hotspot"),
-    (RuleId::RowMisestimate, "rowMisestimate"),
-    (RuleId::SequentialScan, "sequentialScan"),
-    (RuleId::DiskSort, "diskSort"),
-    (RuleId::HashSpill, "hashSpill"),
-    (RuleId::TempFiles, "tempFiles"),
-    (RuleId::HeapFetches, "heapFetches"),
-    (RuleId::LossyBitmap, "lossyBitmap"),
-    (RuleId::NestedLoopBlowup, "nestedLoopBlowup"),
-    (RuleId::FilterDiscard, "filterDiscard"),
-    (RuleId::JoinFilterDiscard, "joinFilterDiscard"),
-    (RuleId::ParallelShortfall, "parallelShortfall"),
-    (RuleId::IoBound, "ioBound"),
-    (RuleId::MemoizeIneffective, "memoizeIneffective"),
-    (RuleId::PlanningDominates, "planningDominates"),
-    (RuleId::TriggerOverhead, "triggerOverhead"),
-    (RuleId::JitOverhead, "jitOverhead"),
-    (RuleId::NoAnalyze, "noAnalyze"),
-];
-
 #[test]
 fn every_rule_fires_on_the_real_thing_and_not_once_it_is_dealt_with() {
-    for (rule, name) in RULES {
+    for rule in RuleId::ALL {
+        let name = rule.name();
         let fires = |state| finding(&rule_plan(name, state), rule).is_some();
         assert!(fires("fires"), "{name} did not fire");
         assert!(!fires("quiet"), "{name} still fires after its remedy");
@@ -410,11 +389,11 @@ fn a_nested_loop_needs_both_repeats_and_time() {
 
 #[test]
 fn a_hotspot_does_not_condemn_a_plan() {
-    let child = node("Seq Scan", r#""Actual Total Time": 2"#);
+    let child = node("Seq Scan", r#""Actual Total Time": 20"#);
     let document = plan(
         &node(
             "Aggregate",
-            &format!(r#""Actual Total Time": 2.4, "Plans": [{child}]"#),
+            &format!(r#""Actual Total Time": 24, "Plans": [{child}]"#),
         ),
         "",
     );

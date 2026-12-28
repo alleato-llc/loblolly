@@ -1,39 +1,5 @@
 import Foundation
 
-/// Tunable limits for the rules below. Collected here so the thresholds are
-/// reviewable in one place rather than buried in the logic.
-enum Threshold {
-    /// Rows a sequential scan must touch before a missing index is worth
-    /// mentioning. Below this, a seq scan is usually the right plan.
-    public static let seqScanMinRows = 10_000.0
-    /// A filter this selective means most of the scan was wasted work.
-    public static let wastefulFilterRatio = 0.90
-    public static let filterMinRowsRemoved = 10_000.0
-
-    /// Inner-side iterations before a nested loop is suspicious.
-    public static let nestedLoopIterations = 10_000.0
-
-    /// Fraction of an index-only scan's rows that may miss the visibility map
-    /// before it stops being "index only" in any useful sense.
-    public static let heapFetchRatio = 0.10
-    /// Below this, however large the ratio, there is no time to be won.
-    public static let heapFetchMin = 1_000.0
-
-    /// 1MB of temporary files. Less is a buffer being flushed, not a problem.
-    public static let tempMinBlocks = 128
-
-    /// Blocks read from disk before I/O is worth attributing.
-    public static let ioMinBlocks = 1_000
-    /// Share of a node's time spent waiting on reads.
-    public static let ioTimeShare = 0.30
-
-    /// Memoize is only earning its keep above this hit ratio.
-    public static let memoizeHitRatio = 0.50
-
-    public static let triggerShare = 0.10
-    public static let jitShare = 0.20
-}
-
 /// Turns a parsed plan into a ranked list of findings.
 ///
 /// Every rule is independent and reads only from precomputed `NodeMetrics`, so
@@ -71,6 +37,7 @@ public enum DiagnosticEngine {
             })
         }
         findings.append(contentsOf: planFindings(document))
+        findings.removeAll { document.rules.isOff($0.rule) }
 
         return ranked(groupingPartitions(findings, in: document))
     }
@@ -105,7 +72,7 @@ public enum DiagnosticEngine {
 
         if let planning = document.planningTime,
            let execution = document.executionTime,
-           planning > execution, planning > 5 {
+           planning > execution, planning > document.rules[.planningTime] {
             findings.append(Diagnostic(
                 rule: .planningDominates,
                 severity: .moderate,
@@ -124,10 +91,14 @@ public enum DiagnosticEngine {
                 share: 1))
         }
 
-        if let execution = document.executionTime, execution > 0, !document.triggers.isEmpty {
+        guard let execution = document.executionTime, execution > 0,
+              execution >= document.rules.shortQuery
+        else { return findings }
+
+        if !document.triggers.isEmpty {
             let triggerTime = document.triggers.reduce(0) { $0 + $1.time }
             let share = triggerTime / execution
-            if share >= Threshold.triggerShare {
+            if share >= document.rules[.triggerShare] {
                 let worst = document.triggers.max { $0.time < $1.time }
                 findings.append(Diagnostic(
                     rule: .triggerOverhead,
@@ -146,10 +117,10 @@ public enum DiagnosticEngine {
             }
         }
 
-        if let jit = document.jit, let execution = document.executionTime, execution > 0 {
+        if let jit = document.jit {
             let jitTime = jit["Timing"]?.objectValue?["Total"]?.doubleValue ?? 0
             let share = jitTime / execution
-            if share >= Threshold.jitShare {
+            if share >= document.rules[.jitShare] {
                 findings.append(Diagnostic(
                     rule: .jitOverhead,
                     severity: .moderate,

@@ -44,7 +44,7 @@ struct LayeringTests {
         for node in document.allNodes {
             guard let severity = document.estimateSeverity(for: node),
                   let factor = node.metrics.estimationFactor else { continue }
-            #expect(factor >= ExplainDocument.misestimateFactor)
+            #expect(factor >= document.rules[.misestimateFactor])
             if !node.metrics.estimateWasLow {
                 #expect(severity == .moderate, "an overestimate is the mild direction")
             } else if factor >= ExplainDocument.extremeMisestimateFactor {
@@ -70,9 +70,9 @@ struct LayeringTests {
             """
         let document = try ExplainParser.parse(json: json)
         let scan = try #require(document.allNodes.first)
-        #expect((scan.metrics.estimationFactor ?? 0) >= ExplainDocument.misestimateFactor)
+        #expect((scan.metrics.estimationFactor ?? 0) >= document.rules[.misestimateFactor])
         #expect(max(scan.metrics.actualRows ?? 0, scan.metrics.planRows)
-                < ExplainDocument.misestimateMinRows)
+                < document.rules[.misestimateRows])
         #expect(document.estimateSeverity(for: scan) == nil)
     }
 

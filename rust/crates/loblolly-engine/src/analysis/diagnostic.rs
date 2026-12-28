@@ -21,7 +21,7 @@ impl Severity {
 }
 
 /// Which rule produced a finding. The catalogue is in `docs/ARCHITECTURE.md`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RuleId {
     Hotspot,
     RowMisestimate,
@@ -41,6 +41,58 @@ pub enum RuleId {
     TriggerOverhead,
     JitOverhead,
     NoAnalyze,
+}
+
+impl RuleId {
+    /// In the order of the catalogue.
+    pub const ALL: [Self; 18] = [
+        Self::Hotspot,
+        Self::RowMisestimate,
+        Self::SequentialScan,
+        Self::DiskSort,
+        Self::HashSpill,
+        Self::TempFiles,
+        Self::HeapFetches,
+        Self::LossyBitmap,
+        Self::NestedLoopBlowup,
+        Self::FilterDiscard,
+        Self::JoinFilterDiscard,
+        Self::ParallelShortfall,
+        Self::IoBound,
+        Self::MemoizeIneffective,
+        Self::PlanningDominates,
+        Self::TriggerOverhead,
+        Self::JitOverhead,
+        Self::NoAnalyze,
+    ];
+
+    /// As the catalogue and the settings file call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hotspot => "hotspot",
+            Self::RowMisestimate => "rowMisestimate",
+            Self::SequentialScan => "sequentialScan",
+            Self::DiskSort => "diskSort",
+            Self::HashSpill => "hashSpill",
+            Self::TempFiles => "tempFiles",
+            Self::HeapFetches => "heapFetches",
+            Self::LossyBitmap => "lossyBitmap",
+            Self::NestedLoopBlowup => "nestedLoopBlowup",
+            Self::FilterDiscard => "filterDiscard",
+            Self::JoinFilterDiscard => "joinFilterDiscard",
+            Self::ParallelShortfall => "parallelShortfall",
+            Self::IoBound => "ioBound",
+            Self::MemoizeIneffective => "memoizeIneffective",
+            Self::PlanningDominates => "planningDominates",
+            Self::TriggerOverhead => "triggerOverhead",
+            Self::JitOverhead => "jitOverhead",
+            Self::NoAnalyze => "noAnalyze",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|rule| rule.name() == name)
+    }
 }
 
 /// One observation about a plan.

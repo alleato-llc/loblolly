@@ -4,26 +4,20 @@
 //! an average misses exactly the node that is expensive because it ran often.
 
 use super::diagnostic::{Diagnostic, RuleId, Severity};
+use super::rule_settings::RuleLimit;
 use crate::format::{duration, factor, percent, rows};
 use crate::model::document::ExplainDocument;
 use crate::model::json;
 use crate::model::kind::NodeKind;
 use crate::model::node::PlanNode;
 
-/// Rows a scan has to read, or a filter to drop, before it is worth a word.
-const MIN_ROWS: f64 = 10_000.0;
-/// A filter that drops this much of what it was given wasted the reading.
-const WASTEFUL_RATIO: f64 = 0.90;
-/// Runs of a nested loop's inner side before it is suspicious.
-const MANY_LOOPS: f64 = 10_000.0;
-
 pub fn findings(node: &PlanNode, document: &ExplainDocument) -> Vec<Diagnostic> {
     [
         hotspot(node, document),
         misestimate(node, document),
         sequential_scan(node, document),
-        filter_discard(node),
-        join_filter_discard(node),
+        filter_discard(node, document),
+        join_filter_discard(node, document),
         nested_loop(node, document),
     ]
     .into_iter()
@@ -103,7 +97,9 @@ fn sequential_scan(node: &PlanNode, document: &ExplainDocument) -> Option<Diagno
         .across_loops(metrics.rows_removed_by_filter)
         .unwrap_or(0.0);
     let examined = returned + removed;
-    if examined < MIN_ROWS || removed / examined < WASTEFUL_RATIO {
+    if examined < document.rules.limit(RuleLimit::SeqScanRows)
+        || removed / examined < document.rules.limit(RuleLimit::SeqScanDiscarded)
+    {
         return None;
     }
     // Say why more rows were read than the table holds. A parallel-aware scan
@@ -150,12 +146,15 @@ fn sequential_scan(node: &PlanNode, document: &ExplainDocument) -> Option<Diagno
     )
 }
 
-fn filter_discard(node: &PlanNode) -> Option<Diagnostic> {
+fn filter_discard(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
     let metrics = &node.metrics;
     let removed = metrics.across_loops(metrics.rows_removed_by_filter)?;
     let returned = metrics.total_actual_rows.unwrap_or(0.0);
     let ratio = removed / (returned + removed).max(1.0);
-    if node.kind == NodeKind::SeqScan || removed < MIN_ROWS || ratio < WASTEFUL_RATIO {
+    if node.kind == NodeKind::SeqScan
+        || removed < document.rules.limit(RuleLimit::FilterRows)
+        || ratio < document.rules.limit(RuleLimit::FilterDiscarded)
+    {
         return None;
     }
     Some(
@@ -173,10 +172,10 @@ fn filter_discard(node: &PlanNode) -> Option<Diagnostic> {
     )
 }
 
-fn join_filter_discard(node: &PlanNode) -> Option<Diagnostic> {
+fn join_filter_discard(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
     let metrics = &node.metrics;
     let removed = metrics.across_loops(metrics.rows_removed_by_join_filter)?;
-    if removed < MIN_ROWS {
+    if removed < document.rules.limit(RuleLimit::JoinFilterRows) {
         return None;
     }
     let returned = metrics.total_actual_rows.unwrap_or(0.0);
@@ -214,7 +213,9 @@ fn nested_loop(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic
     let inner = document.inner_child(node)?;
     let iterations = inner.metrics.actual_loops;
     let time = inner.metrics.inclusive_time?;
-    if iterations < MANY_LOOPS || (document.time_share(inner) < 0.15 && time < 100.0) {
+    if iterations < document.rules.limit(RuleLimit::NestedLoopRepeats)
+        || (document.time_share(inner) < 0.15 && time < 100.0)
+    {
         return None;
     }
     Some(

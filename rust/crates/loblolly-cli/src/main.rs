@@ -4,13 +4,14 @@ mod args;
 mod connection;
 mod plan;
 mod report;
+mod rules;
 mod text;
 mod tui;
 
 use args::Args;
 use clap::{CommandFactory, Parser};
 use loblolly_engine::Plan;
-use loblolly_engine::{parse, ServerStatistics};
+use loblolly_engine::{parse, RuleSettings, ServerStatistics};
 use report::Report;
 use std::error::Error;
 use std::io::{self, IsTerminal, Read, Write};
@@ -49,7 +50,9 @@ fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     if args.tui && !is_terminal {
         usage("--tui needs a terminal to draw on.");
     }
-    let plan = load(args)?;
+    // First, so that a mistake in the file is not found out after a long query.
+    let rules = rules::settings(args, |name| std::env::var(name).ok())?;
+    let plan = load(args, rules)?;
     if args.tui {
         return Ok(tui::run(&plan, !args.light)?);
     }
@@ -69,16 +72,15 @@ fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     }
 }
 
-fn load(args: &Args) -> Result<Plan, Box<dyn Error>> {
+fn load(args: &Args, rules: RuleSettings) -> Result<Plan, Box<dyn Error>> {
     let sql = match (&args.command, &args.file) {
         (Some(sql), _) => sql.clone(),
         (_, Some(path)) => contents(path)?,
         _ => {
             let json = contents(args.plan.as_deref().unwrap_or("-"))?;
-            return Ok(Plan::new(
-                parse(&json, None)?,
-                &ServerStatistics::NotCollected,
-            ));
+            let mut document = parse(&json, None)?;
+            document.rules = rules;
+            return Ok(Plan::new(document, &ServerStatistics::NotCollected));
         }
     };
     let settings = connection::settings(args, |name| std::env::var(name).ok())
@@ -87,7 +89,9 @@ fn load(args: &Args) -> Result<Plan, Box<dyn Error>> {
     // being measured.
     let json = loblolly_postgres::explain(&sql, !args.estimate, &settings)?;
     let statistics = loblolly_postgres::pipeline_statistics(&sql, &settings);
-    Ok(Plan::new(parse(&json, Some(sql.trim()))?, &statistics))
+    let mut document = parse(&json, Some(sql.trim()))?;
+    document.rules = rules;
+    Ok(Plan::new(document, &statistics))
 }
 
 /// A file, or standard input for `-`.

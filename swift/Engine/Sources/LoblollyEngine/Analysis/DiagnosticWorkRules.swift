@@ -72,8 +72,8 @@ extension DiagnosticEngine {
             let returned = metrics.totalActualRows ?? metrics.planRows
             let removed = metrics.acrossLoops(metrics.rowsRemovedByFilter) ?? 0
             let examined = returned + removed
-            if examined >= Threshold.seqScanMinRows,
-               removed / examined >= Threshold.wastefulFilterRatio {
+            if examined >= document.rules[.seqScanRows],
+               removed / examined >= document.rules[.seqScanDiscarded] {
                 let discardRatio = removed / examined
                 // Say why more rows were read than the table holds. Not for a
                 // parallel-aware scan: that shares one pass between processes.
@@ -106,10 +106,10 @@ extension DiagnosticEngine {
         // --- Filters doing most of the work ---------------------------------
         if node.kind != .seqScan,
            let removed = metrics.acrossLoops(metrics.rowsRemovedByFilter),
-           removed >= Threshold.filterMinRowsRemoved {
+           removed >= document.rules[.filterRows] {
             let returned = metrics.totalActualRows ?? 0
             let ratio = removed / max(returned + removed, 1)
-            if ratio >= Threshold.wastefulFilterRatio {
+            if ratio >= document.rules[.filterDiscarded] {
                 findings.append(Diagnostic(
                     rule: .filterDiscard,
                     severity: .low,
@@ -124,7 +124,7 @@ extension DiagnosticEngine {
 
         // --- Join conditions evaluated as filters ---------------------------
         if let removed = metrics.acrossLoops(metrics.rowsRemovedByJoinFilter),
-           removed >= Threshold.filterMinRowsRemoved {
+           removed >= document.rules[.joinFilterRows] {
             let returned = metrics.totalActualRows ?? 0
             findings.append(Diagnostic(
                 rule: .joinFilterDiscard,
@@ -144,7 +144,7 @@ extension DiagnosticEngine {
         // --- Nested loops driving an expensive inner side -------------------
         if node.kind == .nestedLoop, let inner = node.innerChild {
             let iterations = inner.metrics.actualLoops
-            if iterations >= Threshold.nestedLoopIterations,
+            if iterations >= document.rules[.nestedLoopRepeats],
                let innerTime = inner.metrics.inclusiveTime,
                document.timeShare(of: inner) >= 0.15 || innerTime >= 100 {
                 findings.append(Diagnostic(

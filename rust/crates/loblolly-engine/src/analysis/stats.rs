@@ -2,6 +2,7 @@
 
 use super::diagnostic::Severity;
 use super::prose::furthest_off;
+use super::rule_settings::RuleLimit;
 use crate::format::{blocks, duration, factor, percent, rows};
 use crate::model::document::ExplainDocument;
 
@@ -95,7 +96,8 @@ fn worst_estimate(document: &ExplainDocument) -> Option<Stat> {
         let metrics = &node.metrics;
         // On a handful of rows, any factor is noise.
         document.estimate_error_is_genuine(node)
-            && metrics.actual_rows.unwrap_or(0.0).max(metrics.plan_rows) >= 100.0
+            && metrics.actual_rows.unwrap_or(0.0).max(metrics.plan_rows)
+                >= document.rules.limit(RuleLimit::MisestimateRows)
     });
     let node = furthest_off(candidates)?;
     let direction = if node.metrics.estimate_was_low {

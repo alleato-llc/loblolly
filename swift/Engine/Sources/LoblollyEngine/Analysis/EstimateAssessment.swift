@@ -17,15 +17,10 @@ import Foundation
 /// have to know about `Severity`.
 extension ExplainDocument {
 
-    /// Row-estimate errors below this are ordinary planner approximation.
-    public static let misestimateFactor = 10.0
     /// Above this the planner was working from badly wrong information.
     public static let severeMisestimateFactor = 100.0
     /// And above this it might as well have been guessing.
     public static let extremeMisestimateFactor = 1_000.0
-    /// Being "20x off" on five rows is noise; the absolute numbers have to
-    /// matter before the error does.
-    public static let misestimateMinRows = 100.0
 
     /// How serious this node's row-estimate error is, or `nil` when it is not
     /// worth surfacing at all.
@@ -36,11 +31,11 @@ extension ExplainDocument {
     /// `estimateErrorIsGenuine`), or one too small or on too few rows to care
     /// about.
     public func estimateSeverity(for node: PlanNode) -> Severity? {
-        guard let factor = node.metrics.estimationFactor,
+        guard !rules.isOff(.rowMisestimate), let factor = node.metrics.estimationFactor,
               estimateErrorIsGenuine(node),
-              factor >= Self.misestimateFactor,
+              factor >= rules[.misestimateFactor],
               max(node.metrics.actualRows ?? 0, node.metrics.planRows)
-                  >= Self.misestimateMinRows
+                  >= rules[.misestimateRows]
         else { return nil }
         // An overestimate wastes some memory or picks a sort that was not
         // needed. An underestimate is what turns into a nested loop run a

@@ -147,7 +147,7 @@ produces, and `auto_explain` output opens with its query already attached.
 ## Diagnostics
 
 Eighteen rules, ranked by severity (`info`, `low`, `moderate`, `high`,
-`critical`). Thresholds are one implementation's judgement, not part of the
+`critical`). The limits below are the defaults; see [Settings](#settings). They are one implementation's judgement, not part of the
 contract — but a port that ships wildly different ones is a different tool.
 
 Within a severity, findings are ordered by the share of the plan's work they are
@@ -159,7 +159,7 @@ the direction that does damage. Rows below are totals across loops.
 
 | Rule | Fires when |
 |---|---|
-| `hotspot` | a node is ≥25% of the plan's work, ≥1ms, and the plan has >1 node |
+| `hotspot` | a node is ≥25% of the plan's work, ≥1ms, the plan has >1 node and the run took ≥10ms |
 | `rowMisestimate` | estimate off ≥10× on ≥100 rows, and the LIMIT rules do not excuse it |
 | `sequentialScan` | a seq scan reads ≥10k rows and discards ≥90% |
 | `diskSort` | `Sort Method` contains "external" |
@@ -174,12 +174,60 @@ the direction that does damage. Rows below are totals across loops.
 | `ioBound` | ≥1000 blocks read and ≥30% of the node's own time spent waiting on its own reads |
 | `memoizeIneffective` | hit ratio <50% over ≥1000 lookups |
 | `planningDominates` | planning time exceeds execution and is >5ms |
-| `triggerOverhead` | triggers are ≥10% of runtime |
-| `jitOverhead` | JIT compilation is ≥20% of runtime |
+| `triggerOverhead` | triggers are ≥10% of a runtime of ≥10ms |
+| `jitOverhead` | JIT compilation is ≥20% of a runtime of ≥10ms |
 | `noAnalyze` | the plan has no measurements at all |
 
 Rules stay quiet on small numbers by design. A healthy plan should produce an
 empty list, not a wall of technically-true trivia.
+
+### Settings
+
+People can turn a rule off and move the point where it starts to fire. The format is
+shared, so that one file gives the same findings in every implementation:
+
+```json
+{
+  "off": ["jitOverhead"],
+  "shortQueryMs": 50,
+  "heapFetches": { "minFetches": 5000 }
+}
+```
+
+| Rule | Limits, and what they start as |
+|---|---|
+| `hotspot` | `minShare` 0.25, `minMs` 1 |
+| `rowMisestimate` | `minFactor` 10, `minRows` 100 |
+| `sequentialScan` | `minRows` 10000, `minDiscardedShare` 0.9 |
+| `tempFiles` | `minMegabytes` 1 |
+| `heapFetches` | `minFetches` 1000, `minShare` 0.1 |
+| `nestedLoopBlowup` | `minRepeats` 10000 |
+| `filterDiscard` | `minRows` 10000, `minDiscardedShare` 0.9 |
+| `joinFilterDiscard` | `minRows` 10000 |
+| `ioBound` | `minBlocks` 1000, `minShare` 0.3 |
+| `memoizeIneffective` | `minLookups` 1000, `maxHitShare` 0.5 |
+| `planningDominates` | `minMs` 5 |
+| `triggerOverhead` | `minShare` 0.1 |
+| `jitOverhead` | `minShare` 0.2 |
+
+The other five have no limit and can only be turned off. `shortQueryMs`, 10 to start
+with, silences the three rules about shares of runtime on runs shorter than that;
+0 silences none.
+
+What makes a finding low, moderate or high is not a setting. It decides the order of
+the findings and the verdict on the plan, and "High" has to mean the same in
+everyone's report. Nor is anything that keeps a rule correct, such as what a `LIMIT`
+excuses.
+
+- **Everything goes by the settings, or nothing does.** A node's badge, the summary
+  and the metrics judge by the same limits as the findings.
+- **A mistake is an error.** A misspelled rule that was passed over would look like a
+  rule that does not work.
+- **Say so when they are not the defaults**, next to the findings. Otherwise two people
+  who see different things in one plan cannot tell why.
+
+The usual place is `$XDG_CONFIG_HOME/loblolly/rules.json`, or `~/.config/…` without
+that. The command-line tools read it. The apps do not yet.
 
 ## Metrics vocabulary
 

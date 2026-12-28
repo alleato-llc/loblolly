@@ -10,6 +10,7 @@ mod plan_rules;
 mod prose;
 mod ranking;
 mod resource_rules;
+pub mod rule_settings;
 pub mod stage;
 pub mod stats;
 pub mod summary;
@@ -52,6 +53,7 @@ pub fn diagnose(document: &ExplainDocument) -> Vec<Diagnostic> {
         }
     }
     findings.extend(plan_rules::findings(document));
+    findings.retain(|finding| !document.rules.is_off(finding.rule));
 
     let mut findings = ranking::group_partitions(findings, document);
     ranking::rank(&mut findings);

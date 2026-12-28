@@ -38,8 +38,16 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
   the palette format and the derivation rules, including the two that exist
   because specific shipped palettes broke naive versions of them.
 
+- **Settings for the rules.** `~/.config/loblolly/rules.json` turns a rule off or moves
+  the point where it starts to fire. The command-line tools read it, `--rules` names
+  another file and `--default-rules` goes without. A report made with other limits
+  says so. The format is in `docs/ARCHITECTURE.md`; `scripts/parity.py` tries it with
+  random settings. The apps do not read it yet.
+
 ### Changed
 
+- `hotspot`, `triggerOverhead` and `jitOverhead` say nothing about a run shorter than
+  10 ms. A large share of nothing is nothing.
 - Three rules, after trying all of them on a real server. `heapFetches` needs 1,000
   fetches and `tempFiles` 1 MB: they used to report a scan of one row, and 8 kB.
   `memoizeIneffective` advised analyzing the inner relation, which does nothing; it

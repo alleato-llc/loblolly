@@ -254,10 +254,11 @@ public struct PlanSummary: Sendable, Hashable {
     }
 
     private static func estimationParagraph(document: ExplainDocument) -> String? {
-        guard document.hasActuals else { return nil }
+        // With the rule off there is nothing to go by, and so nothing to vouch for.
+        guard document.hasActuals, !document.rules.isOff(.rowMisestimate) else { return nil }
         guard let worst = worstMisestimate(in: document),
               let factor = worst.metrics.estimationFactor,
-              factor >= ExplainDocument.misestimateFactor else {
+              factor >= document.rules[.misestimateFactor] else {
             return "The planner's row estimates track reality closely throughout, so its "
                 + "choice of join and scan strategies was made on good information."
         }
@@ -277,7 +278,8 @@ public struct PlanSummary: Sendable, Hashable {
         let badCount = document.allNodes
             .filter { document.estimateSeverity(for: $0) != nil }.count
         if badCount > 1 {
-            sentence += " \(badCount) nodes are off by 10x or more."
+            let least = Fmt.factor(document.rules[.misestimateFactor])
+            sentence += " \(badCount) nodes are off by \(least) or more."
         }
         return sentence
     }
@@ -358,7 +360,8 @@ public struct PlanSummary: Sendable, Hashable {
         document.allNodes
             .filter { node in
                 document.estimateErrorIsGenuine(node)
-                    && max(node.metrics.actualRows ?? 0, node.metrics.planRows) >= 100
+                    && max(node.metrics.actualRows ?? 0, node.metrics.planRows)
+                        >= document.rules[.misestimateRows]
             }
             .max { ($0.metrics.estimationFactor ?? 0) < ($1.metrics.estimationFactor ?? 0) }
     }

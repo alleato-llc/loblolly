@@ -2,6 +2,7 @@
 //! where the time went, whether the planner was well informed, and what to do.
 
 use super::diagnostic::{Diagnostic, RuleId, Severity};
+use super::rule_settings::RuleLimit;
 use crate::format::{blocks, duration, factor, percent, rows};
 use crate::model::document::ExplainDocument;
 use crate::model::node::PlanNode;
@@ -137,7 +138,8 @@ pub(super) fn furthest_off<'a>(nodes: impl Iterator<Item = &'a PlanNode>) -> Opt
 }
 
 fn estimation(document: &ExplainDocument) -> Option<String> {
-    if !document.has_actuals() {
+    // With the rule off there is nothing to go by, and so nothing to vouch for.
+    if !document.has_actuals() || document.rules.is_off(RuleId::RowMisestimate) {
         return None;
     }
     let bad: Vec<&PlanNode> = document
@@ -167,7 +169,8 @@ fn estimation(document: &ExplainDocument) -> Option<String> {
                  join order, join strategy, memory sizing — was made on a false premise.";
     }
     if bad.len() > 1 {
-        text += &format!(" {} nodes are off by 10x or more.", bad.len());
+        let least = factor(document.rules.limit(RuleLimit::MisestimateFactor));
+        text += &format!(" {} nodes are off by {least} or more.", bad.len());
     }
     Some(text)
 }

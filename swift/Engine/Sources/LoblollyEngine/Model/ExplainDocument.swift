@@ -17,6 +17,11 @@ public struct ExplainDocument: Sendable, Hashable {
     /// plan may not have one, in which case query linking is unavailable.
     public var queryText: String?
 
+    /// Which rules to apply, and from where. Here and not an argument to the
+    /// engine, because a node's badge and the summary go by them too, and must
+    /// not say otherwise than the findings.
+    public var rules = RuleSettings()
+
     /// Every node, depth-first. Materialised once at parse time because the
     /// canvas asks for it on every frame.
     public let allNodes: [PlanNode]

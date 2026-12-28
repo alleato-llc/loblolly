@@ -1,17 +1,19 @@
 //! Rules about the run as a whole, which no node shows.
 
 use super::diagnostic::{Diagnostic, RuleId, Severity};
+use super::rule_settings::RuleLimit;
 use crate::format::{duration, percent};
 use crate::model::document::ExplainDocument;
 
 pub fn findings(document: &ExplainDocument) -> Vec<Diagnostic> {
     let mut findings = Vec::new();
+    let limit = |limit| document.rules.limit(limit);
     let Some(execution) = document.execution_time else {
         return findings;
     };
 
     if let Some(planning) = document.planning_time {
-        if planning > execution && planning > 5.0 {
+        if planning > execution && planning > limit(RuleLimit::PlanningTime) {
             findings.push(
                 Diagnostic::new(
                     RuleId::PlanningDominates,
@@ -32,14 +34,14 @@ pub fn findings(document: &ExplainDocument) -> Vec<Diagnostic> {
             );
         }
     }
-    if execution <= 0.0 {
+    if execution <= 0.0 || execution < document.rules.short_query() {
         return findings;
     }
 
     if !document.triggers.is_empty() {
         let time: f64 = document.triggers.iter().map(|t| t.time).sum();
         let share = time / execution;
-        if share >= 0.10 {
+        if share >= limit(RuleLimit::TriggerShare) {
             let worst =
                 document
                     .triggers
@@ -73,7 +75,7 @@ pub fn findings(document: &ExplainDocument) -> Vec<Diagnostic> {
 
     if let Some((time, functions)) = document.jit_timing() {
         let share = time / execution;
-        if share >= 0.20 {
+        if share >= limit(RuleLimit::JitShare) {
             findings.push(
                 Diagnostic::new(
                     RuleId::JitOverhead,

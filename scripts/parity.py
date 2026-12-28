@@ -3,8 +3,9 @@
 
 Runs both `loblolly` commands on the same input and compares the reports byte
 for byte: every plan in fixtures/, copies of them with figures changed at random
-(the captured plans do not reach every rule or limit), and, with --live, the
-sample queries planned by the test database.
+(the captured plans do not reach every rule or limit), half of those with settings
+for the rules picked at random, and, with --live, the sample queries planned by the
+test database. Settings with a mistake in them have to get the same answer too.
 
 Live queries are only estimated. Two runs of one query take different times, so
 there is nothing to compare; both read the server's answer with the code that
@@ -48,6 +49,33 @@ EXTRA = {
     "Memoize": {"Cache Hits": 1e3, "Cache Misses": 1e3},
     "Gather": {"Workers Planned": 2, "Workers Launched": 1},
 }
+
+# Where each limit in a settings file starts out. Has to follow docs/ARCHITECTURE.md:
+# a name that is not there is an error, and so shows up here.
+LIMITS = {
+    "hotspot": {"minShare": 0.25, "minMs": 1},
+    "rowMisestimate": {"minFactor": 10, "minRows": 100},
+    "sequentialScan": {"minRows": 1e4, "minDiscardedShare": 0.9},
+    "tempFiles": {"minMegabytes": 1},
+    "heapFetches": {"minFetches": 1e3, "minShare": 0.1},
+    "nestedLoopBlowup": {"minRepeats": 1e4},
+    "filterDiscard": {"minRows": 1e4, "minDiscardedShare": 0.9},
+    "joinFilterDiscard": {"minRows": 1e4},
+    "ioBound": {"minBlocks": 1e3, "minShare": 0.3},
+    "memoizeIneffective": {"minLookups": 1e3, "maxHitShare": 0.5},
+    "planningDominates": {"minMs": 5},
+    "triggerOverhead": {"minShare": 0.1},
+    "jitOverhead": {"minShare": 0.2},
+}
+RULES = [*LIMITS, "diskSort", "hashSpill", "lossyBitmap", "parallelShortfall", "noAnalyze"]
+MISTAKES = [
+    [], {"nope": 1}, {"off": "hotspot"}, {"off": [1]}, {"off": ["nope"]},
+    {"shortQueryMs": -1}, {"shortQueryMs": None}, {"diskSort": {}}, {"hotspot": []},
+    {"hotspot": {"nope": 1}}, {"hotspot": {"minMs": 0}}, {"hotspot": {"minMs": "5"}},
+    {"ioBound": {"minShare": 1.5}}, {"b": 1, "a": 1, "\u00e9": 1},
+    {"tempFiles": {"minMegabytes": True}, "zebra": 1},
+]
+
 ANYWHERE = {"Shared Read Blocks": 1e4, "I/O Read Time": 50, "Temp Written Blocks": 1e4}
 
 # Kinds of node that can stand in for each other without changing the plan's
@@ -60,6 +88,8 @@ ALIKE = [
 
 def run(tool, arguments):
     environment = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
+    # Whoever runs this may have settings of their own.
+    environment["XDG_CONFIG_HOME"] = "/nonexistent"
     result = subprocess.run(
         [TOOLS[tool], *arguments], capture_output=True, env=environment,
         stdin=subprocess.DEVNULL, timeout=90)
@@ -68,10 +98,13 @@ def run(tool, arguments):
 
 def compare(case):
     """Returns the case's name and what differs, or None when nothing does."""
-    name, arguments = case
+    name, arguments, is_mistake = case
     swift, rust = run("swift", arguments), run("rust", arguments)
     if swift[0] != rust[0]:
         return name, f"exit {swift[0]} against {rust[0]}\n{swift[2]}{rust[2]}"
+    if is_mistake:
+        same = swift[0] != 0 and swift[2] == rust[2]
+        return name, None if same else f"swift: {swift[2]}rust: {rust[2]}"
     if swift[0] != 0:
         # The wording of an error is each implementation's own, but a run where
         # everything failed has compared nothing.
@@ -152,20 +185,41 @@ def mutate(plan, rng):
     return plan
 
 
+def pick_settings(rng):
+    settings = {"off": rng.sample(RULES, rng.choice([0, 0, 1, 3]))}
+    for rule in rng.sample(list(LIMITS), 5):
+        settings[rule] = {
+            name: min(1, value * rng.uniform(0.1, 2)) if name.endswith("Share")
+            else round(value * 10 ** rng.uniform(-2, 2), 3)
+            for name, value in LIMITS[rule].items() if rng.random() < 0.7}
+    if rng.random() < 0.5:
+        settings["shortQueryMs"] = rng.choice([0, 1, 10, 100])
+    return settings
+
+
 def cases(options, directory):
     fixtures = sorted((ROOT / "fixtures/plans").glob("*.json"))
     for path in fixtures + sorted((ROOT / "fixtures/rules").glob("*.json")):
-        yield path.stem, [str(path)]
+        yield path.stem, [str(path)], False
     rng = random.Random(options.seed)
     for number in range(options.mutations):
         source = rng.choice(fixtures)
         path = Path(directory) / f"{number}-{source.name}"
         path.write_text(json.dumps(mutate(json.loads(source.read_text()), rng)))
-        yield f"mutation {number} of {source.stem}", [str(path)]
+        arguments = [str(path)]
+        if number % 2:
+            rules = Path(directory) / f"{number}-rules.json"
+            rules.write_text(json.dumps(pick_settings(rng)))
+            arguments += ["--rules", str(rules)]
+        yield f"mutation {number} of {source.stem}", arguments, False
+    for number, mistake in enumerate(MISTAKES):
+        rules = Path(directory) / f"mistake-{number}.json"
+        rules.write_text(json.dumps(mistake))
+        yield f"mistake {mistake}", [str(fixtures[0]), "--rules", str(rules)], True
     if options.live:
         for query in json.loads((ROOT / "fixtures/queries.json").read_text())["queries"]:
             yield f"live: {query['name']}", [
-                "--test-db", "--estimate", "--only", UNTIMED, "-c", query["sql"]]
+                "--test-db", "--estimate", "--only", UNTIMED, "-c", query["sql"]], False
 
 
 def main():

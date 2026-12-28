@@ -1,4 +1,5 @@
 import Foundation
+import LoblollyEngine
 import LoblollyPostgres
 import Testing
 @testable import LoblollyTerminal
@@ -28,6 +29,7 @@ import Testing
     @Test(arguments: [
         ["--nope"], ["-c"], ["a.json", "b.json"], ["a.json", "-c", "SELECT 1"],
         ["--only", "plan,everything"], ["--timeout", "0"],
+        ["--rules"], ["--rules", "r.json", "--default-rules"],
     ])
     func mistakes(arguments: [String]) {
         #expect(throws: UsageError.self) { try Invocation(arguments: arguments) }
@@ -76,5 +78,37 @@ import Testing
     @Test(arguments: [["-p", "99999"], ["-p", "x"], ["-h", "/tmp"], ["-d", "postgres://h/d?sslmode=maybe"]])
     func mistakes(arguments: [String]) {
         #expect(throws: UsageError.self) { try connect(arguments) }
+    }
+}
+
+@Suite struct RulesFileTests {
+    @Test func theUsualFileMayBeMissingAndOneAskedForMayNot() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("loblolly-rules-\(UUID().uuidString)")
+        let config = home.appendingPathComponent(".config/loblolly")
+        try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = config.appendingPathComponent("rules.json")
+        func read(_ source: Invocation.RulesSource) throws -> RuleSettings {
+            try RulesFile.settings(source, environment: ["HOME": home.path])
+        }
+
+        #expect(try read(.usualFile) == RuleSettings())
+        #expect(throws: RulesFileError.self) { try read(.file(path: "/no/such/file")) }
+
+        try #"{"off": ["hotspot"]}"#.write(to: file, atomically: true, encoding: .utf8)
+        #expect(try read(.usualFile).isOff(.hotspot))
+        #expect(try read(.defaults) == RuleSettings())
+
+        try #"{"of": []}"#.write(to: file, atomically: true, encoding: .utf8)
+        #expect(throws: RulesFileError.self) { try read(.usualFile) }
+    }
+
+    @Test func theConfigDirectoryHasToBeAbsolute() {
+        #expect(RulesFile.usualPath(["HOME": "/home/me", "XDG_CONFIG_HOME": "/etc/me"])
+            == "/etc/me/loblolly/rules.json")
+        #expect(RulesFile.usualPath(["HOME": "/home/me", "XDG_CONFIG_HOME": "me"])
+            == "/home/me/.config/loblolly/rules.json")
+        #expect(RulesFile.usualPath([:]) == nil)
     }
 }

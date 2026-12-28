@@ -23,8 +23,14 @@ struct DetailText {
         case .nodes: return node(explorer.selectedNode)
         case .stages: return stage(explorer.stage)
         case .pipeline: return step(plan.pipeline.entries[explorer.selectedStep])
-        case .findings: return explorer.finding.map { finding($0) } ?? overview
+        case .findings:
+            return (explorer.finding.map { finding($0) + blank } ?? overview) + rulesNote
         }
+    }
+
+    /// Why the findings may not be the ones somebody else sees.
+    private var rulesNote: [TextLine] {
+        plan.document.rules.note.map { text($0, theme.faint) } ?? []
     }
 
     // MARK: - Node

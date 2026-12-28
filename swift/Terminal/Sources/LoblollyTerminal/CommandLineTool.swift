@@ -13,7 +13,10 @@ public enum CommandLineTool {
                 print(Invocation.help)
                 return 0
             }
-            let plan = try load(invocation, environment: environment)
+            // First, so that a mistake in the file is not found out after a long
+            // query.
+            let rules = try RulesFile.settings(invocation.rules, environment: environment)
+            let plan = try load(invocation, rules: rules, environment: environment)
             if invocation.interactive {
                 try TerminalApp.run(plan, light: invocation.lightTheme)
             } else {
@@ -35,7 +38,7 @@ public enum CommandLineTool {
     }
 
     private static func load(
-        _ invocation: Invocation, environment: [String: String]
+        _ invocation: Invocation, rules: RuleSettings, environment: [String: String]
     ) throws -> LoadedPlan {
         guard let source = invocation.source
                 ?? (isatty(STDIN_FILENO) == 0 ? .plan(path: "-") : nil)
@@ -43,7 +46,7 @@ public enum CommandLineTool {
 
         let sql: String
         switch source {
-        case .plan(let path): return try LoadedPlan(json: contents(of: path))
+        case .plan(let path): return try LoadedPlan(json: contents(of: path), rules: rules)
         case .sql(let text): sql = text
         case .sqlFile(let path): sql = try contents(of: path)
         }
@@ -52,7 +55,7 @@ public enum CommandLineTool {
             timeoutSeconds: invocation.timeoutSeconds)
         let analyze = invocation.analyze
         return try waiting {
-            try await LoadedPlan.explaining(sql, analyze: analyze, on: connection)
+            try await LoadedPlan.explaining(sql, analyze: analyze, on: connection, rules: rules)
         }
     }
 

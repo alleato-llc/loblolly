@@ -26,7 +26,7 @@ struct DiagnosticRankingTests {
         let document = try Fixtures.document("rule-looped-seqscan")
         let scan = try #require(document.allNodes.first { $0.alias == "s" })
         // 500 rows a time is under the threshold; 200 times over is not.
-        #expect((scan.metrics.rowsRemovedByFilter ?? 0) < Threshold.seqScanMinRows)
+        #expect((scan.metrics.rowsRemovedByFilter ?? 0) < RuleSettings()[.seqScanRows])
         let finding = try #require(DiagnosticEngine.analyze(document)
             .first { $0.rule == .sequentialScan })
         #expect(finding.nodeID == scan.id)
@@ -112,10 +112,10 @@ struct DiagnosticRankingTests {
         let document = try ExplainParser.parse(json: """
             [{"Plan": {"Node Type": "Aggregate", "Strategy": "Plain",
               "Startup Cost": 0, "Total Cost": 100, "Plan Rows": 1, "Plan Width": 8,
-              "Actual Startup Time": 0, "Actual Total Time": 2.4,
+              "Actual Startup Time": 0, "Actual Total Time": 24,
               "Actual Rows": 1, "Actual Loops": 1,
               "Plans": [\(scan("\"Parent Relationship\": \"Outer\"")
-                .replacingOccurrences(of: "\"Actual Total Time\": 1", with: "\"Actual Total Time\": 2"))]}}]
+                .replacingOccurrences(of: "\"Actual Total Time\": 1", with: "\"Actual Total Time\": 20"))]}}]
             """)
         let findings = DiagnosticEngine.analyze(document)
         #expect(findings.map(\.rule) == [.hotspot])

@@ -11,7 +11,12 @@ struct LoadedPlan: Sendable {
     let pipeline: QueryPipeline
     let links: QueryLinkIndex
 
-    init(document: ExplainDocument, statistics: ServerStatistics = .notCollected) {
+    init(
+        document: ExplainDocument, rules: RuleSettings = RuleSettings(),
+        statistics: ServerStatistics = .notCollected
+    ) {
+        var document = document
+        document.rules = rules
         self.document = document
         findings = DiagnosticEngine.analyze(document)
         summary = PlanSummary.build(document: document, findings: findings)
@@ -20,14 +25,14 @@ struct LoadedPlan: Sendable {
         links = document.queryText.map { .build(document: document, query: $0) } ?? .empty
     }
 
-    init(json: String) throws {
+    init(json: String, rules: RuleSettings = RuleSettings()) throws {
         try self.init(document: ExplainParser.parse(
-            json: json, query: PlanArchive.queryText(in: json)))
+            json: json, query: PlanArchive.queryText(in: json)), rules: rules)
     }
 
     /// Runs the statement, or only plans it, and times the steps before that.
     static func explaining(
-        _ sql: String, analyze: Bool, on connection: Connection
+        _ sql: String, analyze: Bool, on connection: Connection, rules: RuleSettings
     ) async throws -> LoadedPlan {
         var options = ExplainOptions()
         options.analyze = analyze
@@ -42,6 +47,7 @@ struct LoadedPlan: Sendable {
         let query = sql.trimmingCharacters(in: .whitespacesAndNewlines)
         return LoadedPlan(
             document: try ExplainParser.parse(json: run.json, query: query),
+            rules: rules,
             statistics: statistics)
     }
 

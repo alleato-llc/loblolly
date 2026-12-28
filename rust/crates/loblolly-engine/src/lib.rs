@@ -18,6 +18,7 @@ pub use analysis::metrics::{Metric, MetricGroup};
 pub use analysis::node_guide::NodeExplanation;
 pub use analysis::pipeline::{QueryPipeline, ServerNotice, ServerStatistics, Step};
 pub use analysis::plan::Plan;
+pub use analysis::rule_settings::{RuleLimit, RuleSettings};
 pub use analysis::stage::{Ending, PlanStage};
 pub use analysis::stats::Stat;
 pub use analysis::summary::PlanSummary;

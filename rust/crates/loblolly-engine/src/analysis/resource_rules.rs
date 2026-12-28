@@ -1,26 +1,24 @@
 //! Rules about memory, disk, caches and workers.
 
 use super::diagnostic::{Diagnostic, RuleId, Severity};
+use super::rule_settings::RuleLimit;
 use crate::format::{blocks, duration, kilobytes, percent, rows};
 use crate::model::document::ExplainDocument;
 use crate::model::kind::NodeKind;
 use crate::model::node::PlanNode;
 
-/// Heap fetches below which there is no time to be won, whatever their share.
-const MIN_HEAP_FETCHES: f64 = 1_000.0;
-/// 1 MB of temporary files. Less is a buffer being flushed, not a problem.
-const MIN_TEMP_BLOCKS: i64 = 128;
+const BLOCKS_IN_A_MEGABYTE: f64 = 128.0;
 
 pub fn findings(node: &PlanNode, document: &ExplainDocument) -> Vec<Diagnostic> {
     [
         disk_sort(node, document),
         hash_spill(node),
         temp_files(node, document),
-        heap_fetches(node),
+        heap_fetches(node, document),
         lossy_bitmap(node),
         parallel_shortfall(node),
-        io_bound(node),
-        memoize(node),
+        io_bound(node, document),
+        memoize(node, document),
     ]
     .into_iter()
     .flatten()
@@ -138,7 +136,8 @@ fn temp_files(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic>
     // other side out to match them.
     let explained =
         node.metrics.sort_method.is_some() || spilled(node) || document.children(node).any(spilled);
-    if own.temp_written < MIN_TEMP_BLOCKS || explained {
+    let least = document.rules.limit(RuleLimit::TempMegabytes) * BLOCKS_IN_A_MEGABYTE;
+    if (own.temp_written as f64) < least || explained {
         return None;
     }
     let size = blocks(own.temp_written);
@@ -161,9 +160,10 @@ fn temp_files(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic>
     )
 }
 
-fn heap_fetches(node: &PlanNode) -> Option<Diagnostic> {
+fn heap_fetches(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
     let metrics = &node.metrics;
-    let fetches = metrics.heap_fetches.filter(|&n| n >= MIN_HEAP_FETCHES)?;
+    let least = document.rules.limit(RuleLimit::HeapFetches);
+    let fetches = metrics.heap_fetches.filter(|&n| n >= least)?;
     if node.kind != NodeKind::IndexOnlyScan {
         return None;
     }
@@ -174,7 +174,7 @@ fn heap_fetches(node: &PlanNode) -> Option<Diagnostic> {
         + metrics.rows_removed_by_index_recheck.unwrap_or(0.0);
     let read = (per_loop * metrics.actual_loops).max(1.0);
     let ratio = fetches / read;
-    if ratio < 0.10 {
+    if ratio < document.rules.limit(RuleLimit::HeapFetchShare) {
         return None;
     }
     let relation = node.qualified_relation();
@@ -247,13 +247,15 @@ fn parallel_shortfall(node: &PlanNode) -> Option<Diagnostic> {
     )
 }
 
-fn io_bound(node: &PlanNode) -> Option<Diagnostic> {
+fn io_bound(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
     let metrics = &node.metrics;
     let read = metrics.exclusive_buffers.total_read();
     let waited = metrics.exclusive_io_read_time.filter(|&time| time > 0.0)?;
     let own = metrics.exclusive_time.filter(|&time| time > 0.0)?;
     let share = waited / own;
-    if read < 1_000 || share < 0.30 {
+    if (read as f64) < document.rules.limit(RuleLimit::IoBlocks)
+        || share < document.rules.limit(RuleLimit::IoShare)
+    {
         return None;
     }
     Some(
@@ -278,14 +280,16 @@ fn io_bound(node: &PlanNode) -> Option<Diagnostic> {
     )
 }
 
-fn memoize(node: &PlanNode) -> Option<Diagnostic> {
+fn memoize(node: &PlanNode, document: &ExplainDocument) -> Option<Diagnostic> {
     if node.kind != NodeKind::Memoize {
         return None;
     }
     let hits = node.raw_number("Cache Hits").unwrap_or(0.0);
     let misses = node.raw_number("Cache Misses").unwrap_or(0.0);
     let ratio = hits / (hits + misses);
-    if hits + misses < 1_000.0 || ratio >= 0.50 {
+    if hits + misses < document.rules.limit(RuleLimit::MemoizeLookups)
+        || ratio >= document.rules.limit(RuleLimit::MemoizeHitRatio)
+    {
         return None;
     }
     Some(

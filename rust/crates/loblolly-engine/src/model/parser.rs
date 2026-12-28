@@ -3,6 +3,7 @@ use super::document::{ExplainDocument, TriggerReport};
 use super::json::{self, Object};
 use super::kind::NodeKind;
 use super::node::{BufferUsage, NodeMetrics, PlanNode};
+use crate::analysis::rule_settings::RuleSettings;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -83,6 +84,7 @@ pub fn parse(text: &str, query: Option<&str>) -> Result<ExplainDocument, ParseEr
             .or_else(|| json::get_text(&object, QUERY_TEXT)),
         truncated_by_limit: HashSet::new(),
         processes_by_node: HashMap::new(),
+        rules: RuleSettings::default(),
     };
     let mut truncated = HashSet::new();
     mark_truncated(&document, document.root(), false, &mut truncated);
