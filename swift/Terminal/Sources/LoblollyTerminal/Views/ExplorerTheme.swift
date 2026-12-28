@@ -18,9 +18,9 @@ struct ExplorerTheme {
     /// Only a background, so a selected row keeps its colors.
     var selection: Style { Style(bg: color(palette.cardFillRaised)) }
     var currentTab: Style { Style(fg: color(palette.panel), bg: color(palette.accent), bold: true) }
-    var linked: Style {
-        Style(fg: color(palette.textPrimary), bg: color(palette.heatFill(1)), bold: true)
-    }
+    /// The part of the query a node answers for. The accent, not a heat or a
+    /// severity color: it says where, and nothing about how bad.
+    var linked: Style { currentTab }
 
     func heat(_ share: Double) -> Style { style(palette.heat(share)) }
 
