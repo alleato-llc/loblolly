@@ -34,7 +34,7 @@ docker/      the test database: schema, seed, deliberate flaws
 fixtures/    plan JSON captured from that database, plus the sample queries
 themes/      the ten colour palettes
 docs/        material every implementation has to agree on
-site/        the landing page — one static file, no build step
+site/        the landing page — an Astro site, like the siblings'
 swift/       the Swift implementation
 ```
 

@@ -3,7 +3,7 @@
 
     scripts/screenshots.py path/to/Loblolly.app
 
-Writes site/screenshots/<view>-<light|dark>.png. Each view is one launch of the
+Writes site/public/screenshots/<view>-<light|dark>.png. Each view is one launch of the
 app through its environment hooks, with preferences overridden on the command
 line, so nothing you have set is changed.
 
@@ -19,7 +19,7 @@ import tempfile
 import time
 from pathlib import Path
 
-OUTPUT = Path(__file__).resolve().parents[2] / "site" / "screenshots"
+OUTPUT = Path(__file__).resolve().parents[2] / "site" / "public" / "screenshots"
 WIDTH = 2000  # pixels: twice the widest the page shows them
 
 PLAN = {"LOBLOLLY_DEMO_PLAN": "sample-plan-limit"}

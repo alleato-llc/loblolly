@@ -14,9 +14,11 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
   filter across partitions, and a nested loop under a `Gather`. Each is a shape
   the Swift implementation got wrong and a port could too.
 - `site/` — the landing page, matching the sibling `dorado` and `katydid` sites:
-  their palette, structure, class names and theme handling, as static HTML rather
-  than Astro because it is a single page. It began on `soroban`'s layout with the
-  app's own palette. The screenshots are real, one per theme, captured by
+  their palette, structure, class names and theme handling, built with Astro as
+  they are. It began as plain HTML, since one page does not need a framework;
+  sharing the siblings' tooling is worth more than avoiding the dependency.
+  Unlike theirs it has no Preact, because nothing on it needs an island yet. The
+  screenshots are real, one per theme, captured by
   `swift/scripts/screenshots.py`.
 - `docs/` — the cross-implementation reference. `ARCHITECTURE.md` records the
   engine/host boundary, the `EXPLAIN` semantics a port has to get right

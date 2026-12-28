@@ -1,26 +1,40 @@
 # site
 
-The landing page. One static page, no build step: open `index.html`, or serve
-the directory.
+The landing page: a static Astro site.
 
 ```bash
-python3 -m http.server --directory site 8000
+npm ci
+npm run dev        # http://localhost:4321
+npm run build      # writes dist/
+npm run preview    # serves dist/
 ```
 
-It matches the sibling `dorado` and `katydid` sites: same palette, structure,
-class names and theme handling. Those are built with Astro; this is one page, so
-the same design is plain HTML and CSS here, with no `node_modules`. If it grows a
-page that has to be generated, or a download button that has to look up a
-release, that is the moment to move it to their stack.
+It matches the sibling `dorado` and `katydid` sites: same framework, palette,
+structure, class names and theme handling. It has no Preact, because the theme
+toggle is a few lines of plain script. Add it, as they do, when something needs an
+island, such as a download button. Links are absolute, so the site has to be served
+from the root of its host.
+
+`npm audit` reports advisories against Astro 5, which is the version the siblings
+use, and its build dependencies. Clearing them takes a new major version, so that
+is a move to make across the sites together.
+
+| Path | What it is |
+|---|---|
+| `src/pages/index.astro` | The page, with the feature cards and rules as data |
+| `src/layouts/Layout.astro` | Head, header, footer, theme before first paint |
+| `src/components/` | The theme toggle, and a screenshot in both appearances |
+| `src/styles/global.css` | The shared stylesheet |
+| `public/` | The icon and the screenshots |
 
 ## Palette
 
-`styles.css` carries the siblings' palette, value for value, rather than one of
+`global.css` carries the siblings' palette, value for value, rather than one of
 the app's own. If theirs changes, change it here too.
 
 ## Screenshots
 
-Real captures, one light and one dark per view; CSS shows the one matching the
+Real captures in `public/screenshots/`, one light and one dark per view; CSS shows the one matching the
 page's theme. Regenerate them after a visible change to the app:
 
 ```bash

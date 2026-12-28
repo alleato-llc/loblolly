@@ -1,0 +1,275 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Shot from "../components/Shot.astro";
+
+// `body` and the rule conditions are HTML, for their <code> spans.
+const features = [
+  {
+    title: "Cost you can see",
+    badge: "canvas",
+    body: "The result at the top, scans at the bottom, and edges as thick as the rows that travelled them. Each node carries its share of the plan's work and a badge when a rule fired on it.",
+  },
+  {
+    title: "Plan and SQL, linked",
+    badge: "both ways",
+    body: "Select a node to light up the part of the statement it answers for, down to the columns it filters and joins on. Click a table in the query to select the node that read it.",
+  },
+  {
+    title: "Findings that say what to do",
+    badge: "analysis",
+    body: "Disk sorts, hash spills, nested loop blowups and bad row estimates, each with what was measured and what to change. Ordered by severity, then by how much of the query is at stake.",
+  },
+  {
+    title: "Every number explained",
+    badge: "inspector",
+    body: "Metrics grouped by what the planner predicted, what happened, and whether it was right. The explanation depends on the node: three loops under a Gather is three processes, not three runs.",
+  },
+  {
+    title: "The document underneath",
+    badge: "output",
+    body: "The plan JSON as a foldable outline, beside the rows the statement returned. Rows are optional, because showing them means running the statement a second time.",
+  },
+  {
+    title: "A console that waits",
+    badge: "terminal",
+    body: "<code>\\dt</code>, <code>\\d</code>, <code>\\timing</code> and history, over the same connection. By default a write opens a transaction, and nothing is permanent until you commit.",
+  },
+];
+
+// The catalogue in docs/ARCHITECTURE.md, condensed. Keep the two in step.
+const rules = [
+  ["hotspot", "a node is at least 25% of the plan's work and 1 ms, in a plan with more than one node"],
+  ["rowMisestimate", "the estimate is off by 10x or more on at least 100 rows, and a <code>LIMIT</code> does not explain it"],
+  ["sequentialScan", "a sequential scan reads at least 10k rows and discards 90% of them"],
+  ["diskSort", "<code>Sort Method</code> says the sort was external"],
+  ["hashSpill", "<code>Hash Batches</code> is above 1: the table did not fit in memory"],
+  ["tempFiles", "temporary blocks were written and no sort or hash spill explains them"],
+  ["heapFetches", "an index-only scan visits the table for at least 10% of its rows"],
+  ["lossyBitmap", "a bitmap outgrew memory, and rechecking its pages removed rows"],
+  ["nestedLoopBlowup", "the inner side runs at least 10k times and costs real time"],
+  ["filterDiscard", "any other node discards at least 10k rows and 90% of what it reads"],
+  ["joinFilterDiscard", "a join filter discards at least 10k rows"],
+  ["parallelShortfall", "fewer workers started than were planned"],
+  ["ioBound", "at least 1000 blocks were read, and waiting took 30% of the node's time"],
+  ["memoizeIneffective", "a cache hit ratio below 50% over at least 1000 lookups"],
+  ["planningDominates", "planning took longer than execution, and more than 5 ms"],
+  ["triggerOverhead", "triggers took at least 10% of the run"],
+  ["jitOverhead", "JIT compilation took at least 20% of the run"],
+  ["noAnalyze", "the plan holds estimates only"],
+];
+---
+
+<Layout
+  title="loblolly: read a Postgres EXPLAIN plan without squinting"
+  description="A macOS app for Postgres EXPLAIN and EXPLAIN ANALYZE: a plan graph where cost and severity are visible, findings that say what to change, and a two-way link between the plan and the SQL that produced it."
+>
+  <section class="hero">
+    <div class="wrap">
+      <span class="eyebrow">Postgres · EXPLAIN ANALYZE · macOS</span>
+      <h1>loblolly</h1>
+      <p class="tagline">Read a query plan without squinting.</p>
+      <p class="lead">
+        Point it at a database, press ⌘↩, and see where the time went: the
+        plan as a graph, what the planner did in plain words, and every node
+        linked to the SQL that produced it. It also reads plans from the
+        clipboard or a file, with no database at all.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="#source">Build it from source</a>
+        <a class="btn ghost" href="https://github.com/alleato-llc/loblolly">View the source</a>
+      </div>
+
+      <Shot
+        view="plan"
+        subject="The loblolly window"
+        detail="the query and a cost breakdown on the left, the plan as a tree of cards in the middle, and a written summary on the right"
+        caption="Twelve nodes, one sample query, and the join that did a third of the work."
+        eager
+      />
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>A plan is evidence, so show the evidence</h2>
+      <p class="sub">
+        Everything on screen is an interpretation of one JSON document from
+        Postgres, and the document is always a click away.
+      </p>
+      <div class="grid pairs">
+        {
+          features.map((f) => (
+            <div class="card">
+              <h3>
+                {f.title} <span class="badge">{f.badge}</span>
+              </h3>
+              <p set:html={f.body} />
+            </div>
+          ))
+        }
+      </div>
+
+      <Shot
+        view="node"
+        subject="A node selected in loblolly"
+        detail="its columns highlighted in the query, its path through the plan in focus, and its metrics on the right"
+        caption="Select a node, and the query shows which part of it that node is."
+      />
+    </div>
+  </section>
+
+  <section id="layers">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <p class="sub">
+        <code>EXPLAIN</code> output is easy to misread. Most of the work is
+        in reading it correctly before saying anything about it.
+      </p>
+      <div class="layers">
+        <div class="layer">
+          <div>
+            <b>Run it, then roll it back.</b>
+            <span>
+              <code>EXPLAIN ANALYZE</code> really executes the statement, so
+              every run is wrapped in a transaction that is always rolled
+              back, with a time limit.
+            </span>
+          </div>
+        </div>
+        <div class="layer">
+          <div>
+            <b>Give each millisecond to one node.</b>
+            <span>
+              Postgres reports times that include everything beneath a node.
+              Those are separated, and time spent in a CTE is counted where
+              the CTE did the work, not again in the scan that read it.
+            </span>
+          </div>
+        </div>
+        <div class="layer">
+          <div>
+            <b>Discount what is not the planner's fault.</b>
+            <span>
+              A <code>LIMIT</code> that stops a node early, a branch that
+              never ran and a bitmap that counts no rows all look like bad
+              estimates. None of them is one.
+            </span>
+          </div>
+        </div>
+        <div class="layer">
+          <div>
+            <b>Stay quiet on small numbers.</b>
+            <span>
+              A healthy plan should produce an empty list. Forty partitions
+              with the same problem are one finding with a count.
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <Shot
+        view="rows"
+        subject="A finished run in loblolly"
+        detail="the plan above and the twenty returned rows in a table along the bottom"
+        caption="The rows come from a second run, made after the plan was measured, so it cannot flatter the timings."
+      />
+    </div>
+  </section>
+
+  <section id="rules">
+    <div class="wrap">
+      <h2>Eighteen rules</h2>
+      <p class="sub">
+        What it looks for, and when each rule fires. The thresholds are
+        judgement, written down in <code>docs/ARCHITECTURE.md</code> so they
+        can be argued with.
+      </p>
+      <div class="cmp-scroll">
+        <table class="cmp">
+          <thead>
+            <tr>
+              <th scope="col">Rule</th>
+              <th scope="col">Fires when</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              rules.map(([name, when]) => (
+                <tr>
+                  <th scope="row"><code>{name}</code></th>
+                  <td set:html={when} />
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="verified">
+    <div class="wrap">
+      <h2>How we know it works</h2>
+      <p class="sub">
+        A tool that explains measurements has to get the measurements right.
+      </p>
+      <ul class="checks">
+        <li>
+          <b>Real plans.</b> The engine is tested against plans captured from
+          Postgres 17. A few hand-written ones cover conditions that cannot
+          be forced locally, and say so.
+        </li>
+        <li>
+          <b>A database with deliberate flaws.</b> The repository ships a
+          3.5M-row shop with a missing index, starved statistics and 4 MB of
+          <code>work_mem</code>, so each problem can be reproduced.
+        </li>
+        <li>
+          <b>An engine on its own.</b> Parsing, rules and layout depend only
+          on Foundation, with 237 tests that need no database and no window.
+        </li>
+        <li>
+          <b>A published audit.</b> <code>swift/AUDIT.md</code> lists what a
+          check against the live database found wrong, how each fix was
+          checked, and what is still not fixed.
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="source">
+    <div class="wrap">
+      <h2>Build and run</h2>
+      <p class="sub">
+        There is no signed release yet, so it builds from source. It needs
+        macOS 14, Xcode and XcodeGen.
+      </p>
+      <pre class="snippet"><code>git clone https://github.com/alleato-llc/loblolly
+cd loblolly/swift
+xcodegen generate          # brew install xcodegen
+open Loblolly.xcodeproj    # then ⌘R
+
+# optional: the test database, on port 55432
+cd ../docker &amp;&amp; docker compose up -d</code></pre>
+
+      <div class="note" style="margin-top: 1.5rem">
+        <b>Know its limits.</b> Plans must be JSON, not text. There is no
+        plan-to-plan comparison yet. And rolling back undoes a statement's
+        changes to your data, not what it did elsewhere: a sequence still
+        advances, and a heavy query is still a heavy query.
+      </div>
+    </div>
+  </section>
+
+  <section id="name">
+    <div class="wrap">
+      <h2>The name</h2>
+      <p class="sub" style="margin-bottom: 0">
+        Loblolly was sailors' slang for thick gruel, then for a mudhole. The
+        loblolly pine is named for the boggy ground it grows in, which is a
+        fair description of an <code>EXPLAIN</code> plan before you have
+        tooling for it. The shape fits too: many leaves, one trunk.
+      </p>
+    </div>
+  </section>
+</Layout>

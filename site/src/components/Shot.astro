@@ -1,0 +1,32 @@
+---
+// One view of the app, captured in both appearances; global.css shows the one
+// matching the page. The files come from swift/scripts/screenshots.py.
+interface Props {
+  view: string;
+  /** What the picture is of, e.g. "The loblolly window". */
+  subject: string;
+  /** What can be seen in it. */
+  detail: string;
+  caption: string;
+  /** Set on the first screenshot, which is visible on arrival. */
+  eager?: boolean;
+}
+
+const { view, subject, detail, caption, eager = false } = Astro.props;
+---
+
+<div class="shot-frame">
+  {
+    ["light", "dark"].map((mode) => (
+      <img
+        class={`shot-${mode}`}
+        src={`/screenshots/${view}-${mode}.png`}
+        width="2000"
+        height="1250"
+        loading={eager ? undefined : "lazy"}
+        alt={`${subject}, in the ${mode} appearance: ${detail}`}
+      />
+    ))
+  }
+</div>
+<p class="shot-caption">{caption}</p>

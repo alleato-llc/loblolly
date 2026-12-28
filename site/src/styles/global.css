@@ -1,5 +1,5 @@
 /* loblolly landing page styles. Two themes via the `data-theme` attribute, set
-   before first paint by the inline script in index.html; with no stored choice
+   before first paint by the inline script in Layout.astro; with no stored choice
    it follows the system.
 
    The palette, structure and class names are the sibling dorado and katydid
