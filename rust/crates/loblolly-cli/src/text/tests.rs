@@ -11,6 +11,10 @@ fn wrapping() {
     assert_eq!(wrap("a abcdefgh b", 3), ["a", "abc", "def", "gh", "b"]);
     assert_eq!(wrap("", 10), [""]);
     assert_eq!(wrap("héé wörld", 5), ["héé", "wörld"]);
+    // Two columns each.
+    assert_eq!(wrap("注文 状態", 5), ["注文", "状態"]);
+    assert_eq!(wrap("注文", 1), ["注", "文"]);
+    assert_eq!(wrap("ab", 0), ["a", "b"]);
 }
 
 #[test]

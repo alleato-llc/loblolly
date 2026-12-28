@@ -30,6 +30,40 @@ impl Step {
     }
 }
 
+impl Step {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Parse => "Parse",
+            Self::Analyse => "Analyse",
+            Self::Rewrite => "Rewrite",
+            Self::Plan => "Plan",
+            Self::Execute => "Execute",
+        }
+    }
+
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::Parse => {
+                "Checks the syntax and turns the text into a tree. No table is looked at."
+            }
+            Self::Analyse => {
+                "Looks up every table, column, type and function the statement names. Unknown names \
+                 fail here."
+            }
+            Self::Rewrite => {
+                "Expands views and applies rules and row-level security policies."
+            }
+            Self::Plan => {
+                "Works out ways to run the statement, estimates the cost of each from the table \
+                 statistics, and keeps the cheapest."
+            }
+            Self::Execute => {
+                "Runs the chosen plan. The Nodes and Stages views take this step apart."
+            }
+        }
+    }
+}
+
 /// How long each step took, where that is known.
 ///
 /// Planning and execution come with the plan. The three before them come only
@@ -72,6 +106,18 @@ impl QueryPipeline {
         Self {
             entries: Step::ALL.into_iter().zip(times).collect(),
             note: note.into(),
+        }
+    }
+}
+
+impl QueryPipeline {
+    /// A step's share of the time that was measured.
+    pub fn share(&self, time: Option<f64>) -> f64 {
+        let total: f64 = self.entries.iter().filter_map(|(_, time)| *time).sum();
+        if total > 0.0 {
+            time.unwrap_or(0.0) / total
+        } else {
+            0.0
         }
     }
 }

@@ -12,8 +12,12 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+# use-dev-tty: macOS will not wait on /dev/tty the way crossterm otherwise does,
+# and that is where keys come from when a plan was piped in.
+crossterm = { version = "0.28", features = ["use-dev-tty"] }
 loblolly-engine.workspace = true
 loblolly-postgres.workspace = true
+ratatui = "0.29"
 
 [lints]
 workspace = true

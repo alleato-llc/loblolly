@@ -1,8 +1,11 @@
 //! What the plan's figures mean.
 
 pub mod diagnostic;
+pub mod metrics;
+pub mod node_guide;
 pub mod pipeline;
 mod plan_rules;
+mod prose;
 mod ranking;
 mod resource_rules;
 pub mod stage;

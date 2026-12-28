@@ -1,13 +1,15 @@
 use super::diagnostic::{Diagnostic, RuleId, Severity};
+use super::prose;
 use crate::format::{duration, rows};
 use crate::model::document::ExplainDocument;
 
-/// The plan in two sentences.
+/// The plan in prose: two sentences, and then the longer story.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanSummary {
     pub headline: String,
     pub verdict: &'static str,
     pub verdict_severity: Severity,
+    pub paragraphs: Vec<String>,
 }
 
 impl PlanSummary {
@@ -44,6 +46,7 @@ impl PlanSummary {
                 Severity::Info => "Estimates only — run with ANALYZE for a real assessment.",
             },
             verdict_severity: worst,
+            paragraphs: prose::paragraphs(document, findings),
         }
     }
 }

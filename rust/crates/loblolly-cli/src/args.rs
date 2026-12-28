@@ -43,6 +43,14 @@ pub struct Args {
     #[arg(short, long, value_name = "PATH", allow_hyphen_values = true)]
     pub file: Option<String>,
 
+    /// Explore the plan instead of printing it
+    #[arg(short = 'i', long)]
+    pub tui: bool,
+
+    /// Use the light theme in --tui
+    #[arg(long)]
+    pub light: bool,
+
     /// Print only these sections, in this order
     #[arg(long, value_name = "LIST", value_delimiter = ',')]
     pub only: Vec<Section>,
@@ -56,7 +64,7 @@ pub struct Args {
           value_parser = clap::value_parser!(u32).range(1..=2_000_000))]
     pub timeout: u32,
 
-    /// Plain text (also with NO_COLOR, or when piped)
+    /// Print plain text (also with NO_COLOR, or when piped)
     #[arg(long)]
     pub no_color: bool,
 

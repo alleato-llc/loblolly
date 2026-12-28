@@ -1,5 +1,23 @@
-//! Text on its way to a terminal. Widths count characters, so wide ones, such as
-//! Chinese, throw off the columns.
+//! Text on its way to a terminal. Widths are in columns: a Chinese character takes
+//! two, an accent on its own none.
+
+use ratatui::text::Span;
+
+pub fn width(text: &str) -> usize {
+    Span::raw(text).width()
+}
+
+/// As much of the start of a text as fits.
+pub fn fit(text: &str, room: usize) -> &str {
+    let mut used = 0;
+    for (index, character) in text.char_indices() {
+        used += width(character.encode_utf8(&mut [0; 4]));
+        if used > room {
+            return &text[..index];
+        }
+    }
+    text
+}
 
 /// Takes out control characters. Plans and queries come from elsewhere, and an
 /// escape sequence in one would be obeyed by the terminal, not shown.
@@ -8,25 +26,24 @@ pub fn clean(text: &str) -> String {
 }
 
 /// Breaks at spaces, and inside a word only when it is wider than the line.
-pub fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
+pub fn wrap(text: &str, columns: usize) -> Vec<String> {
     let mut lines = Vec::new();
-    let (mut line, mut length) = (String::new(), 0);
-    for word in text.split_whitespace() {
-        let mut word: Vec<char> = word.chars().collect();
-        if length > 0 && length + 1 + word.len() > width {
+    let mut line = String::new();
+    for mut word in text.split_whitespace() {
+        if !line.is_empty() && width(&line) + 1 + width(word) > columns {
             lines.push(std::mem::take(&mut line));
-            length = 0;
         }
-        while word.len() > width {
-            lines.push(word.drain(..width).collect());
+        while width(word) > columns {
+            let first = word.chars().next().map_or(0, char::len_utf8);
+            // At least one, or a line narrower than a character never ends.
+            let (start, rest) = word.split_at(fit(word, columns).len().max(first));
+            lines.push(start.into());
+            word = rest;
         }
-        if length > 0 {
+        if !line.is_empty() {
             line.push(' ');
-            length += 1;
         }
-        length += word.len();
-        line.extend(word);
+        line += word;
     }
     if !line.is_empty() || lines.is_empty() {
         lines.push(line);

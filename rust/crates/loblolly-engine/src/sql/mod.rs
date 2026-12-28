@@ -1,7 +1,9 @@
 //! Enough SQL to find things in a statement. No grammar.
 
+pub mod links;
 pub mod token;
 
+pub use links::{LinkRole, LinkedRange, QueryLinks};
 pub use token::{tokenize, Token, TokenKind};
 
 /// The statement inside an `EXPLAIN`, or the text as it was. What runs a query
@@ -12,7 +14,7 @@ pub fn strip_explain(sql: &str) -> &str {
         .filter(|token| token.kind != TokenKind::Comment)
         .collect();
     let is = |token: &Token, word: &str| {
-        token.kind == TokenKind::Word && token.text.eq_ignore_ascii_case(word)
+        token.kind != TokenKind::QuotedName && token.text.eq_ignore_ascii_case(word)
     };
     let Some((first, rest)) = tokens
         .split_first()

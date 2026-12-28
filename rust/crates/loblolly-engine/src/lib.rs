@@ -7,10 +7,13 @@
 pub mod analysis;
 pub mod format;
 pub mod model;
+pub mod palette;
 pub mod sql;
 
 pub use analysis::diagnose;
 pub use analysis::diagnostic::{Diagnostic, RuleId, Severity};
+pub use analysis::metrics::{Metric, MetricGroup};
+pub use analysis::node_guide::NodeExplanation;
 pub use analysis::pipeline::{QueryPipeline, ServerNotice, ServerStatistics, Step};
 pub use analysis::stage::{Ending, PlanStage};
 pub use analysis::summary::PlanSummary;

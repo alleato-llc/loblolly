@@ -22,6 +22,34 @@ pub enum Ending {
     Write,
 }
 
+impl Ending {
+    /// Why nothing after the stage can start before it, or that something can.
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::HashTable => {
+                "The table has to be complete before the join can look anything up in it."
+            }
+            Self::Sort => {
+                "The first row out could be the last one read, so all of them are read first."
+            }
+            Self::HashGroups => {
+                "Any group could gain another row until the input ends, so none is returned before \
+                 then."
+            }
+            Self::Aggregate => "The answer is one row, known only when the input ends.",
+            Self::SetOperation => "Rows are counted on both sides before any can be returned.",
+            Self::Bitmap => {
+                "The index is read in full to find which pages matter, then the table is read in \
+                 page order."
+            }
+            Self::InitPlan => "Computed once, the first time its value is needed, and reused.",
+            Self::Cte => "Filled as it is read, so it overlaps the stage that reads it.",
+            Self::Result => "Rows go to the client as this stage produces them.",
+            Self::Write => "Each row is written as this stage produces it.",
+        }
+    }
+}
+
 /// A group of nodes that pass rows straight through, up to one that has to
 /// finish before the next group can start.
 ///

@@ -2,8 +2,8 @@ use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TokenKind {
-    /// A name or a keyword.
-    Word,
+    Keyword,
+    Name,
     /// A double-quoted name.
     QuotedName,
     String,
@@ -22,12 +22,141 @@ pub struct Token {
     pub text: String,
 }
 
+impl Token {
+    pub fn is_name(&self) -> bool {
+        matches!(self.kind, TokenKind::Name | TokenKind::QuotedName)
+    }
+}
+
+/// Words that are not to be taken for the name of a table or a column.
+const KEYWORDS: &[&str] = &[
+    "select",
+    "from",
+    "where",
+    "group",
+    "by",
+    "having",
+    "order",
+    "limit",
+    "offset",
+    "join",
+    "inner",
+    "left",
+    "right",
+    "full",
+    "outer",
+    "cross",
+    "lateral",
+    "on",
+    "using",
+    "as",
+    "with",
+    "recursive",
+    "union",
+    "all",
+    "intersect",
+    "except",
+    "insert",
+    "into",
+    "values",
+    "update",
+    "set",
+    "delete",
+    "returning",
+    "distinct",
+    "case",
+    "when",
+    "then",
+    "else",
+    "end",
+    "and",
+    "or",
+    "not",
+    "in",
+    "exists",
+    "between",
+    "like",
+    "ilike",
+    "similar",
+    "is",
+    "null",
+    "true",
+    "false",
+    "asc",
+    "desc",
+    "nulls",
+    "first",
+    "last",
+    "over",
+    "partition",
+    "window",
+    "filter",
+    "within",
+    "fetch",
+    "next",
+    "rows",
+    "only",
+    "explain",
+    "analyze",
+    "verbose",
+    "costs",
+    "buffers",
+    "format",
+    "json",
+    "settings",
+    "timing",
+    "summary",
+    "begin",
+    "commit",
+    "rollback",
+    "create",
+    "table",
+    "index",
+    "view",
+    "materialized",
+    "primary",
+    "key",
+    "foreign",
+    "references",
+    "unique",
+    "check",
+    "default",
+    "cast",
+    "interval",
+    "array",
+    "any",
+    "some",
+    "current_date",
+    "current_timestamp",
+    "now",
+    "coalesce",
+    "nullif",
+    "grouping",
+    "sets",
+    "cube",
+    "rollup",
+    "tablesample",
+    "conflict",
+    "do",
+    "nothing",
+    "cascade",
+    "restrict",
+    "if",
+    "concurrently",
+];
+
+fn is_keyword(word: &str) -> bool {
+    KEYWORDS
+        .iter()
+        .any(|keyword| keyword.eq_ignore_ascii_case(word))
+}
+
 /// Splits SQL into tokens. Forgiving: something unterminated runs to the end.
 ///
 /// A lexer and not a search, because names turn up inside strings, comments and
 /// dollar quotes too.
 pub fn tokenize(sql: &str) -> Vec<Token> {
-    let mut tokens = Vec::new();
+    let mut tokens: Vec<Token> = Vec::new();
     let mut start = 0;
     while let Some(first) = sql[start..].chars().next() {
         if first.is_whitespace() {
@@ -35,8 +164,15 @@ pub fn tokenize(sql: &str) -> Vec<Token> {
             continue;
         }
         let rest = &sql[start..];
-        let (kind, length) = scan(rest, first);
+        let (mut kind, length) = scan(rest, first);
         let written = &rest[..length];
+        // Postgres takes most of these words as names too, and beside a dot a word
+        // cannot be anything else: `o.key`, `first.id`.
+        let is_qualified =
+            tokens.last().is_some_and(|token| token.text == ".") || rest[length..].starts_with('.');
+        if kind == TokenKind::Name && !is_qualified && is_keyword(written) {
+            kind = TokenKind::Keyword;
+        }
         tokens.push(Token {
             kind,
             range: start..start + length,
@@ -77,7 +213,7 @@ fn scan(rest: &str, first: char) -> (TokenKind, usize) {
         ('0'..='9', _) | ('.', Some('0'..='9')) => (TokenKind::Number, number(rest)),
         _ if starts_word(first) => {
             let end = rest.find(|c| !continues_word(c)).unwrap_or(rest.len());
-            (TokenKind::Word, end)
+            (TokenKind::Name, end)
         }
         _ => (TokenKind::Symbol, first.len_utf8()),
     }

@@ -41,6 +41,8 @@ fn options() {
     ])
     .unwrap();
     assert!(args.estimate);
+    assert!(!args.tui);
+    assert!(parse(&["-i", "x.json"]).unwrap().tui);
     assert_eq!(args.timeout, 5);
     assert_eq!(args.sections(), [Section::Stages, Section::Plan]);
     assert_eq!(parse(&["x.json"]).unwrap().sections().len(), 5);

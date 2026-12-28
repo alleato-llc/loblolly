@@ -140,6 +140,14 @@ impl ExplainDocument {
         }
     }
 
+    /// Node ids with the largest share first.
+    pub fn slowest_first(&self) -> Vec<usize> {
+        let mut ids: Vec<usize> = (0..self.nodes.len()).collect();
+        let share = |id: usize| self.impact(&self.nodes[id]);
+        ids.sort_by(|&a, &b| share(b).total_cmp(&share(a)));
+        ids
+    }
+
     /// Too small a share to draw attention to.
     pub fn is_trivial(&self, node: &PlanNode) -> bool {
         self.impact(node) < 0.01
@@ -152,13 +160,19 @@ impl ExplainDocument {
 
     // --- Verdicts ---
 
+    /// Whether an estimation error is the planner's. A LIMIT can cut a node
+    /// short, never make it return more.
+    pub(crate) fn estimate_error_is_genuine(&self, node: &PlanNode) -> bool {
+        node.metrics.estimation_factor.is_some()
+            && (node.metrics.estimate_was_low || !self.truncated_by_limit.contains(&node.id))
+    }
+
     /// How serious the node's estimation error is, or None when it is not worth
     /// showing. Every frontend asks this; none compares the factor itself.
     pub fn estimate_severity(&self, node: &PlanNode) -> Option<Severity> {
         let metrics = &node.metrics;
         let factor = metrics.estimation_factor?;
-        // A LIMIT can cut a node short, never make it return more.
-        if !metrics.estimate_was_low && self.truncated_by_limit.contains(&node.id) {
+        if !self.estimate_error_is_genuine(node) {
             return None;
         }
         // 20x off on five rows is noise.

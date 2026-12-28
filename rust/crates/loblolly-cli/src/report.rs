@@ -1,32 +1,8 @@
 use crate::args::Section;
+use crate::plan::{node_name, step_time, Plan};
 use crate::text::{clean, tree_prefixes, wrap};
 use loblolly_engine::format::{duration, factor, rows, share};
-use loblolly_engine::{
-    diagnose, Diagnostic, ExplainDocument, PlanStage, PlanSummary, QueryPipeline, ServerStatistics,
-    Severity, Step,
-};
-
-/// A plan with everything worked out from it.
-pub struct Plan {
-    document: ExplainDocument,
-    findings: Vec<Diagnostic>,
-    summary: PlanSummary,
-    stages: Vec<PlanStage>,
-    pipeline: QueryPipeline,
-}
-
-impl Plan {
-    pub fn new(document: ExplainDocument, statistics: &ServerStatistics) -> Self {
-        let findings = diagnose(&document);
-        Self {
-            summary: PlanSummary::new(&document, &findings),
-            stages: document.stages(),
-            pipeline: QueryPipeline::new(&document, statistics),
-            findings,
-            document,
-        }
-    }
-}
+use loblolly_engine::{PlanStage, Severity};
 
 /// A plan as text: what `EXPLAIN` says, with the parts that decide something
 /// first and the parts that do not left out.
@@ -88,16 +64,7 @@ impl Report<'_> {
         let steps: Vec<String> = pipeline
             .entries
             .iter()
-            .map(|&(step, time)| {
-                let time = match time {
-                    Some(time) => duration(time),
-                    None if step == Step::Execute && !self.plan.document.has_actuals() => {
-                        "not run".into()
-                    }
-                    None => "not timed".into(),
-                };
-                format!("{} {time}", step.name())
-            })
+            .map(|&(step, time)| format!("{} {}", step.name(), step_time(step, time, self.plan)))
             .collect();
         let mut lines = vec![self.ink("PIPELINE", HEADING)];
         lines.extend(self.wrapped(&steps.join(" → "), PLAIN, 0));
@@ -176,10 +143,7 @@ impl Report<'_> {
                 .iter()
                 .rev()
                 .map(|&id| &self.plan.document.nodes[id])
-                .map(|node| match node.subject() {
-                    Some(subject) => format!("{} {subject}", node.title()),
-                    None => node.title(),
-                })
+                .map(node_name)
                 .collect();
             lines.extend(self.wrapped(&members.join(", "), FAINT, digits + 2));
         }
@@ -224,7 +188,7 @@ impl Report<'_> {
     }
 }
 
-fn stage_figures(stage: &PlanStage) -> String {
+pub fn stage_figures(stage: &PlanStage) -> String {
     if !stage.was_executed {
         return "never ran".into();
     }

@@ -7,6 +7,8 @@ use std::ops::{Add, Range, Sub};
 pub struct BufferUsage {
     pub shared_hit: i64,
     pub shared_read: i64,
+    pub shared_dirtied: i64,
+    pub shared_written: i64,
     pub local_read: i64,
     pub temp_read: i64,
     pub temp_written: i64,
@@ -18,10 +20,23 @@ impl BufferUsage {
         self.shared_read + self.local_read
     }
 
+    /// Temporary blocks in both directions, so about twice what spilled.
+    pub fn total_temp(self) -> i64 {
+        self.temp_read + self.temp_written
+    }
+
+    /// None when nothing was touched.
+    pub fn cache_hit_ratio(self) -> Option<f64> {
+        let touched = self.shared_hit + self.shared_read;
+        (touched > 0).then(|| self.shared_hit as f64 / touched as f64)
+    }
+
     fn zip(self, other: Self, combine: impl Fn(i64, i64) -> i64) -> Self {
         Self {
             shared_hit: combine(self.shared_hit, other.shared_hit),
             shared_read: combine(self.shared_read, other.shared_read),
+            shared_dirtied: combine(self.shared_dirtied, other.shared_dirtied),
+            shared_written: combine(self.shared_written, other.shared_written),
             local_read: combine(self.local_read, other.local_read),
             temp_read: combine(self.temp_read, other.temp_read),
             temp_written: combine(self.temp_written, other.temp_written),
@@ -59,6 +74,9 @@ pub struct NodeMetrics {
     /// Rows from all of them.
     pub total_actual_rows: Option<f64>,
 
+    pub plan_width: i64,
+
+    pub startup_cost: f64,
     pub total_cost: f64,
     pub exclusive_cost: f64,
 
@@ -103,6 +121,23 @@ impl NodeMetrics {
         per_loop.map(|value| value * self.actual_loops)
     }
 }
+
+const CONDITION_KEYS: [&str; 14] = [
+    "Index Cond",
+    "Recheck Cond",
+    "Filter",
+    "One-Time Filter",
+    "Hash Cond",
+    "Merge Cond",
+    "Join Filter",
+    "TID Cond",
+    "Sort Key",
+    "Group Key",
+    "Hash Key",
+    "Presorted Key",
+    "Cache Key",
+    "Conflict Filter",
+];
 
 /// One node of a plan. Refers to its relatives by id, which is the index into
 /// `ExplainDocument::nodes`.
@@ -190,6 +225,16 @@ impl PlanNode {
             Some(subject) => format!("{} on {subject}", self.title()),
             None => self.title(),
         }
+    }
+
+    /// Expressions the node tests, sorts or groups by, in the order they are
+    /// worth reading.
+    pub fn conditions(&self) -> Vec<(&'static str, String)> {
+        CONDITION_KEYS
+            .into_iter()
+            .filter_map(|key| Some((key, json::display(self.raw.get(key)?))))
+            .filter(|(_, text)| !text.is_empty())
+            .collect()
     }
 
     pub fn is_init_plan(&self) -> bool {

@@ -67,14 +67,14 @@ fn names_inside_strings_and_comments_are_not_names() {
             .map(|t| t.kind)
             .collect::<Vec<_>>()
     };
-    assert_eq!(kinds("a--b\nc"), [Word, Comment, Word]);
-    assert_eq!(kinds("/* a /* b */ c */ d"), [Comment, Word]);
-    assert_eq!(kinds("'it''s' x"), [String, Word]);
-    assert_eq!(kinds(r"E'it\'s' x"), [String, Word]);
-    assert_eq!(kinds(r"'a\' x"), [String, Word]);
-    assert_eq!(kinds("$b$ a $$ b $b$ x"), [String, Word]);
+    assert_eq!(kinds("a--b\nc"), [Name, Comment, Name]);
+    assert_eq!(kinds("/* a /* b */ c */ d"), [Comment, Name]);
+    assert_eq!(kinds("'it''s' x"), [String, Name]);
+    assert_eq!(kinds(r"E'it\'s' x"), [String, Name]);
+    assert_eq!(kinds(r"'a\' x"), [String, Name]);
+    assert_eq!(kinds("$b$ a $$ b $b$ x"), [String, Name]);
     assert_eq!(kinds("$1 1.5e-3 .5"), [Symbol, Number, Number, Number]);
-    assert_eq!(kinds("héé.b"), [Word, Symbol, Word]);
+    assert_eq!(kinds("héé.b"), [Name, Symbol, Name]);
     // Unterminated ones run to the end instead of failing.
     for sql in ["'a", "\"a", "/* a", "$$ a", "E'\\", "'", "\"", "$"] {
         assert_eq!(kinds(sql).len(), 1, "{sql}");

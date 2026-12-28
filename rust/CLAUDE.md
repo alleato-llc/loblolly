@@ -8,6 +8,14 @@
   `../scripts/parity.py` after touching the engine or the report. It compares
   piped output, so not colors; and it seldom lands exactly on a limit, so a new
   threshold needs a case on each side of it in `loblolly-engine/tests/rules.rs`.
+- **`parity.py` does not see the explorer.** Nor the node descriptions, metrics,
+  prose and query links that only it shows. A change to one of those has to be
+  made in both implementations and compared by hand, with the same plan open in
+  each.
+- **The explorer's state draws nothing.** What a key does belongs in
+  `tui/explorer.rs`, where a test can press it; the other files in `tui/` turn that
+  state into lines. Text from a plan or a query goes through `text::clean` before
+  it reaches the screen.
 - **`reduce`, not `max_by`, to pick a node.** Rust's `max_by` returns the last of
   equals and Swift's `max` the first.
 - **Statements go through `prepare`.** `simple_query` and `batch_execute` accept

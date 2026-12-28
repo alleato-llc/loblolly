@@ -2,18 +2,21 @@
 
 mod args;
 mod connection;
+mod plan;
 mod report;
 mod text;
+mod tui;
 
 use args::Args;
 use clap::{CommandFactory, Parser};
 use loblolly_engine::{parse, ServerStatistics};
-use report::{Plan, Report};
+use plan::Plan;
+use report::Report;
 use std::error::Error;
 use std::io::{self, IsTerminal, Read, Write};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 
-/// Also the width of the report when there is no terminal to ask.
+/// Longer lines are hard to follow, however wide the window is.
 const WIDEST: usize = 100;
 
 fn main() -> ExitCode {
@@ -42,14 +45,19 @@ fn usage(message: &str) -> ! {
 }
 
 fn run(args: &Args) -> Result<(), Box<dyn Error>> {
-    let plan = load(args)?;
     let is_terminal = io::stdout().is_terminal();
+    if args.tui && !is_terminal {
+        usage("--tui needs a terminal to draw on.");
+    }
+    let plan = load(args)?;
+    if args.tui {
+        return Ok(tui::run(&plan, !args.light)?);
+    }
     let report = Report {
         plan: &plan,
-        width: if is_terminal {
-            terminal_width().min(WIDEST)
-        } else {
-            WIDEST
+        width: match crossterm::terminal::size() {
+            Ok((columns, _)) if is_terminal && columns > 0 => WIDEST.min(columns.into()),
+            _ => WIDEST,
         },
         color: is_terminal && !args.no_color && std::env::var_os("NO_COLOR").is_none(),
     };
@@ -91,21 +99,4 @@ fn contents(path: &str) -> Result<String, String> {
     };
     read.map_err(|error| format!("{path} could not be read: {error}"))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// The standard library has no way to ask, so `stty` does. It looks at its
-/// standard input, which has to be the terminal and may not be ours.
-fn terminal_width() -> usize {
-    let ask = || {
-        let terminal = std::fs::File::open("/dev/tty").ok()?;
-        let output = Command::new("stty")
-            .arg("size")
-            .stdin(terminal)
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        let size = String::from_utf8(output.stdout).ok()?;
-        size.split_whitespace().nth(1)?.parse().ok()
-    };
-    ask().filter(|&columns| columns > 0).unwrap_or(WIDEST)
 }
