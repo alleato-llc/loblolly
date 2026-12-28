@@ -202,3 +202,43 @@ fn nothing_disagrees_with_the_findings() {
     // Nor does it vouch for estimates that nobody looked at.
     assert!(!prose.contains("estimates track reality"), "{prose}");
 }
+
+/// As the Swift implementation writes it too.
+const FILE: &str = r#"{
+  "off": ["diskSort", "jitOverhead"],
+  "shortQueryMs": 50,
+  "hotspot": { "minShare": 0.07, "minMs": 2.5 },
+  "heapFetches": { "minFetches": 5000 }
+}
+"#;
+
+#[test]
+fn what_is_written_is_what_is_read() {
+    assert_eq!(read(FILE).to_json(), FILE);
+    assert_eq!(RuleSettings::default().to_json(), "{}\n");
+}
+
+#[test]
+fn a_form_takes_percentages_and_refuses_the_rest() {
+    let mut rules = RuleSettings::default();
+    for rule in RuleId::ALL {
+        for limit in RuleLimit::of(rule) {
+            // Putting back what a field shows changes nothing.
+            rules.enter(limit, &rules.entry(limit)).unwrap();
+        }
+    }
+    rules.enter_short_query(&rules.short_query_entry()).unwrap();
+    assert_eq!(rules, RuleSettings::default());
+
+    rules.enter(RuleLimit::HotspotShare, " 7 ").unwrap();
+    assert_eq!(rules.limit(RuleLimit::HotspotShare), 0.07);
+    assert_eq!(rules.entry(RuleLimit::HotspotShare), "7");
+    rules.enter_short_query("0").unwrap();
+    for text in ["", "0", "101", "-5", "1,5", "1e1", "inf", "."] {
+        let refused = rules.enter(RuleLimit::HotspotShare, text);
+        assert!(refused.is_err(), "{text}");
+    }
+    assert_eq!(rules.limit(RuleLimit::HotspotShare), 0.07);
+    assert!(rules.enter_short_query("-1").is_err());
+    assert_eq!(rules.short_query(), 0.0);
+}

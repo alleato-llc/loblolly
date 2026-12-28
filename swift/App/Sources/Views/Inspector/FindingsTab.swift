@@ -7,7 +7,23 @@ struct FindingsTab: View {
     @Environment(\.theme) private var theme
     @Environment(AppModel.self) private var model
 
+    @Environment(RulesModel.self) private var rules
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            findings
+            if let note = rules.note {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var findings: some View {
         if model.findings.isEmpty {
             VStack(spacing: 6) {
                 Image(systemName: "checkmark.seal.fill")

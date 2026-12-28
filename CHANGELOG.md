@@ -42,7 +42,7 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
   the point where it starts to fire. The command-line tools read it, `--rules` names
   another file and `--default-rules` goes without. A report made with other limits
   says so. The format is in `docs/ARCHITECTURE.md`; `scripts/parity.py` tries it with
-  random settings. The apps do not read it yet.
+  random settings. Both apps have a screen for it.
 
 ### Changed
 

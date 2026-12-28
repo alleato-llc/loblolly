@@ -4,6 +4,7 @@
 
 use iced::widget::text_editor::{Action, Edit};
 use iced::Size;
+use loblolly_engine::{RuleId, RuleLimit};
 use loblolly_gui::app::{Order, Origin, Tab};
 use loblolly_gui::connection::Field;
 use loblolly_gui::{keys, theme, view, App, Dialogs, Effect, Job, Message};
@@ -455,6 +456,11 @@ fn pictures() {
     draw(&session, "empty");
     session.send(Message::ShowConnection);
     draw(&session, "connection");
+    session.send(Message::CloseConnection);
+    session.send(Message::ShowRules);
+    session.send(Message::ToggleRule(RuleId::RowMisestimate));
+    session.send(Message::LimitEdit(RuleLimit::HotspotShare, "250".into()));
+    draw(&session, "rules");
     let plan = std::env::var_os("LOBLOLLY_GUI_PLAN").map(PathBuf::from);
     let plan = plan.unwrap_or_else(|| fixture("sample-plan-misestimate"));
     session = Session::new();
@@ -479,4 +485,70 @@ fn pictures() {
         "ERROR: it did not work\nHint: try again".into(),
     )));
     draw(&session, "findings");
+}
+
+#[test]
+fn rules_are_changed_and_kept() {
+    let directory = directory("rules");
+    let file = directory.join("loblolly/window.json");
+    let rules = directory.join("loblolly/rules.json");
+    let mut session = Session::remembering(Some(file.clone()), "");
+    session.send(Message::ReadRules);
+    session.send(Message::OpenFile(fixture("sample-plan-spill")));
+    let findings = |session: &Session| session.app.plan().unwrap().findings.len();
+    let all = findings(&session);
+    assert_eq!(session.app.rules_note(), None);
+    session.send(Message::Select(Origin::Graph, Some(1)));
+
+    // By the buttons, the way a person would.
+    session.click("Rules…");
+    session.click(RuleId::Hotspot.title());
+    session.send(Message::LimitEdit(RuleLimit::HeapFetches, "none".into()));
+    session.send(Message::SaveRules);
+    assert!(
+        session.app.rules_form.is_some(),
+        "saved with a mistake in it"
+    );
+    assert!(!rules.exists());
+    // Turned off, its fields are out of sight, and so must not hold up the rest.
+    session.send(Message::ToggleRule(RuleId::HeapFetches));
+    let form = session.app.rules_form.as_ref().unwrap();
+    assert!(form.settings().is_some());
+    session.send(Message::ToggleRule(RuleId::HeapFetches));
+    session.send(Message::LimitEdit(RuleLimit::HeapFetches, "5000".into()));
+    session.click("Save");
+    assert!(session.app.rules_form.is_none());
+
+    // The plan on screen follows, and the selection stays.
+    assert!(findings(&session) < all);
+    assert_eq!(session.app.selected, Some(1));
+    let note = "Changed limits: heapFetches. Turned off: hotspot.";
+    assert_eq!(session.app.rules_note().unwrap(), note);
+
+    // Another start, and a plan that is opened after it.
+    let mut later = Session::remembering(Some(file), "");
+    later.send(Message::ReadRules);
+    later.send(Message::OpenFile(fixture("sample-plan-spill")));
+    assert_eq!(later.app.rules_note().unwrap(), note);
+    assert_eq!(findings(&later), findings(&session));
+
+    // Changed by hand, badly. Said once, and what was in the file is not lost.
+    std::fs::write(&rules, "{\"hotspt\": {}}").unwrap();
+    later.send(Message::ReadRules);
+    assert_eq!(findings(&later), all);
+    assert!(later.app.error.as_ref().unwrap().contains("hotspt"));
+    later.send(Message::DismissError);
+    later.send(Message::ReadRules);
+    assert_eq!(later.app.error, None);
+    assert!(later.app.rules_note().unwrap().contains("hotspt"));
+    later.send(Message::ShowRules);
+    later.send(Message::CloseRules);
+    assert!(std::fs::read_to_string(&rules).unwrap().contains("hotspt"));
+
+    later.send(Message::ShowRules);
+    later.send(Message::ResetRules);
+    later.send(Message::SaveRules);
+    assert_eq!(std::fs::read_to_string(&rules).unwrap(), "{}\n");
+    assert_eq!(later.app.rules_note(), None);
+    std::fs::remove_dir_all(directory).unwrap();
 }

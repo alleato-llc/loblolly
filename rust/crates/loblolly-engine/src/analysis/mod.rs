@@ -10,6 +10,7 @@ mod plan_rules;
 mod prose;
 mod ranking;
 mod resource_rules;
+pub mod rule_form;
 pub mod rule_settings;
 pub mod stage;
 pub mod stats;

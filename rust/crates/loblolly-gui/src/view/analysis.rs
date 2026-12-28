@@ -34,7 +34,13 @@ pub fn view<'a>(app: &'a App, palette: &Palette) -> View<'a> {
     };
     let content = match app.tab {
         Tab::Summary => sheet.summary(loaded),
-        Tab::Findings => sheet.findings(),
+        Tab::Findings => match app.rules_note() {
+            Some(note) => {
+                let note = text(note).size(11).color(sheet.tertiary());
+                column![sheet.findings(), note].spacing(14).into()
+            }
+            None => sheet.findings(),
+        },
         Tab::Node => match app.selected {
             Some(id) => sheet.node(&loaded.plan.document.nodes[id]),
             None => {

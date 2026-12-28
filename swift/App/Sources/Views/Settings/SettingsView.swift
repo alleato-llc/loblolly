@@ -15,6 +15,9 @@ struct SettingsView: View {
             RunSettingsView()
                 .tabItem { Label("Running", systemImage: "play.circle") }
 
+            RulesSettingsView()
+                .tabItem { Label("Rules", systemImage: "checklist") }
+
             ThemeSettingsView()
                 .tabItem { Label("Theme", systemImage: "paintpalette") }
 

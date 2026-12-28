@@ -10,6 +10,7 @@ pub mod connection;
 pub mod icon;
 pub mod keys;
 pub mod preferences;
+pub mod rules;
 pub mod shot;
 pub mod theme;
 pub mod view;

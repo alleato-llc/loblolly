@@ -58,6 +58,10 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
         com.apple.security.files.user-selected.read-write: true
+        # The rules' settings, which the command-line tools read too. This folder
+        # and nothing else in the home directory.
+        com.apple.security.temporary-exception.files.home-relative-path.read-write:
+          - /.config/loblolly/
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.loblolly.Loblolly

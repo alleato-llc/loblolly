@@ -2,13 +2,14 @@
 //! through [`Dialogs`].
 
 use crate::connection::{ConnectionForm, Field};
+use crate::rules::{self, RulesForm};
 use crate::{preferences, theme};
 use iced::widget::text_editor::{Action, Content};
 use iced::window;
 use loblolly_engine::archive::{archive, suggested_filename};
 use loblolly_engine::palette::Palette;
 use loblolly_engine::sql::may_change_data;
-use loblolly_engine::{parse, Plan, PlanLayout, ServerStatistics};
+use loblolly_engine::{parse, Plan, PlanLayout, RuleId, RuleLimit, RuleSettings, ServerStatistics};
 use loblolly_postgres::{ConnectionSettings, TlsMode};
 use rime::widgets::graph;
 use std::collections::HashSet;
@@ -71,6 +72,18 @@ impl Loaded {
             json,
             was_rolled_back,
         })
+    }
+
+    /// The same plan, judged by other rules.
+    fn with_rules(&self, rules: &RuleSettings) -> Self {
+        let mut document = self.plan.document.clone();
+        document.rules = rules.clone();
+        Self {
+            plan: Plan::new(document, &ServerStatistics::NotCollected),
+            layout: self.layout.clone(),
+            json: self.json.clone(),
+            was_rolled_back: self.was_rolled_back,
+        }
     }
 
     fn query(&self) -> &str {
@@ -158,6 +171,18 @@ pub enum Message {
     ConnectionTested(ConnectionSettings, Result<(), String>),
     CloseConnection,
 
+    /// The window has come to the front: the file may have been changed meanwhile.
+    ReadRules,
+    RulesRead(Result<RuleSettings, String>),
+    ShowRules,
+    ToggleRule(RuleId),
+    LimitEdit(RuleLimit, String),
+    ShortQueryEdit(String),
+    ResetRules,
+    SaveRules,
+    RulesSaved(Result<(), String>),
+    CloseRules,
+
     Theme(&'static str),
     SystemIsDark(bool),
     DismissError,
@@ -177,6 +202,8 @@ pub enum Job {
     TestConnection(ConnectionSettings),
     Read(PathBuf),
     Write(PathBuf, String),
+    ReadRules(PathBuf),
+    WriteRules(PathBuf, RuleSettings),
     /// Nobody is told if this fails: the look of the window is not worth a
     /// message.
     Remember(PathBuf, String),
@@ -215,6 +242,8 @@ impl Job {
                     }),
                 )
             }
+            Self::ReadRules(path) => Message::RulesRead(rules::read(&path)),
+            Self::WriteRules(path, settings) => Message::RulesSaved(rules::write(&path, &settings)),
             Self::Remember(path, text) => {
                 if let Some(directory) = path.parent() {
                     let _ = std::fs::create_dir_all(directory);
@@ -280,6 +309,12 @@ pub struct App {
     /// The settings that last reached a server.
     reached: Option<ConnectionSettings>,
 
+    rules: RuleSettings,
+    /// What is wrong with their file. The defaults apply then.
+    pub rules_problem: Option<String>,
+    /// While they are being changed.
+    pub rules_form: Option<RulesForm>,
+
     pub theme_name: String,
     system_is_dark: bool,
     window: Option<window::Id>,
@@ -327,6 +362,9 @@ impl App {
             is_testing: false,
             connection_result: None,
             reached: None,
+            rules: RuleSettings::default(),
+            rules_problem: None,
+            rules_form: None,
             theme_name,
             system_is_dark: true,
             window: None,
@@ -341,6 +379,15 @@ impl App {
 
     pub fn plan(&self) -> Option<&Plan> {
         self.loaded.as_ref().map(|loaded| &loaded.plan)
+    }
+
+    /// What to know about the findings, when they do not go by the defaults or are
+    /// not the ones asked for.
+    pub fn rules_note(&self) -> Option<String> {
+        match &self.rules_problem {
+            Some(problem) => Some(format!("The rules' defaults apply. {problem}")),
+            None => self.rules.note(),
+        }
     }
 
     pub fn is_open(&self, section: &'static str) -> bool {
@@ -496,6 +543,61 @@ impl App {
                 return self.remember();
             }
 
+            Message::ReadRules => {
+                let file = self.rules_file();
+                return file
+                    .map(|path| Effect::Job(Job::ReadRules(path)))
+                    .into_iter()
+                    .collect();
+            }
+            Message::RulesRead(Ok(rules)) => {
+                self.rules_problem = None;
+                self.judge_by(rules);
+            }
+            Message::RulesRead(Err(problem)) => {
+                self.judge_by(RuleSettings::default());
+                // Said once. It stays next to the findings.
+                if self.rules_problem.as_ref() != Some(&problem) {
+                    self.error = Some(format!("{problem}\nThe rules' defaults apply."));
+                    self.rules_problem = Some(problem);
+                }
+            }
+            Message::ShowRules => self.rules_form = Some(RulesForm::new(self.rules.clone())),
+            Message::ToggleRule(rule) => {
+                if let Some(form) = &mut self.rules_form {
+                    form.toggle(rule);
+                }
+            }
+            Message::LimitEdit(limit, text) => {
+                if let Some(form) = &mut self.rules_form {
+                    form.edit(limit, text);
+                }
+            }
+            Message::ShortQueryEdit(text) => {
+                if let Some(form) = &mut self.rules_form {
+                    form.short_query = text;
+                }
+            }
+            Message::ResetRules => {
+                self.rules_form = Some(RulesForm::new(RuleSettings::default()));
+            }
+            Message::SaveRules => {
+                let form = self.rules_form.as_ref();
+                let Some(rules) = form.and_then(RulesForm::settings) else {
+                    return Vec::new();
+                };
+                self.rules_form = None;
+                self.judge_by(rules.clone());
+                let file = self.rules_file();
+                return file
+                    .map(|path| Effect::Job(Job::WriteRules(path, rules)))
+                    .into_iter()
+                    .collect();
+            }
+            Message::RulesSaved(Ok(())) => self.rules_problem = None,
+            Message::RulesSaved(Err(error)) => self.error = Some(error),
+            Message::CloseRules => self.rules_form = None,
+
             Message::Theme(name) => {
                 self.theme_name = name.into();
                 return self.remember();
@@ -512,6 +614,25 @@ impl App {
             }
         }
         Vec::new()
+    }
+
+    /// Next to the preferences, where the command-line tools look for it.
+    fn rules_file(&self) -> Option<PathBuf> {
+        let file = self.preferences_file.as_ref()?;
+        Some(file.with_file_name("rules.json"))
+    }
+
+    /// Applies to the plan on screen too, and leaves the selection alone.
+    fn judge_by(&mut self, rules: RuleSettings) {
+        if self.rules == rules {
+            return;
+        }
+        self.rules = rules;
+        // They are numbered by their place in a list that is about to change.
+        self.expanded.clear();
+        if let Some(loaded) = &self.loaded {
+            self.loaded = Some(Arc::new(loaded.with_rules(&self.rules)));
+        }
     }
 
     fn edit(&mut self, action: Action) -> Vec<Effect> {
@@ -574,7 +695,13 @@ impl App {
 
     /// Puts a plan on screen, or takes the old one off.
     fn show(&mut self, loaded: impl Into<Option<Arc<Loaded>>>) {
-        self.loaded = loaded.into();
+        let judged = |loaded: Arc<Loaded>| {
+            if loaded.plan.document.rules == self.rules {
+                return loaded;
+            }
+            Arc::new(loaded.with_rules(&self.rules))
+        };
+        self.loaded = loaded.into().map(judged);
         self.running = None;
         self.error = None;
         self.waiting_sample = None;

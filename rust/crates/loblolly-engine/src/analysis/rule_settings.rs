@@ -33,6 +33,28 @@ pub enum RuleLimit {
     JitShare,
 }
 
+impl RuleLimit {
+    /// The limits of a rule. None for one that can only be turned off.
+    pub fn of(rule: RuleId) -> impl Iterator<Item = Self> {
+        let limits = LIMITS.iter().filter(move |limit| limit.1 == rule);
+        limits.map(|limit| limit.0)
+    }
+
+    /// Its name in the file and its default.
+    fn definition(self) -> (&'static str, f64) {
+        let known = LIMITS.iter().find(|known| known.0 == self);
+        known.map_or(("", f64::INFINITY), |known| (known.2, known.3))
+    }
+
+    pub fn is_share(self) -> bool {
+        self.definition().0.ends_with("Share")
+    }
+
+    fn allows(self, number: f64) -> bool {
+        number.is_finite() && number > 0.0 && (!self.is_share() || number <= 1.0)
+    }
+}
+
 /// Every limit, with its rule, its name in the file and its default.
 #[rustfmt::skip]
 const LIMITS: [(RuleLimit, RuleId, &str, f64); 20] = [
@@ -91,7 +113,7 @@ impl RuleSettings {
                 // Zero says that no query is too short.
                 let time = value.as_f64().filter(|&ms| ms >= 0.0);
                 let time = time.ok_or(format!("{SHORT_QUERY} has to be a number, 0 or more."))?;
-                settings.short_query = Some(time).filter(|&ms| ms != SHORT_QUERY_DEFAULT);
+                settings.set_short_query(time);
             } else if let Some(rule) = RuleId::named(key) {
                 settings.change(rule, value)?;
             } else {
@@ -111,27 +133,20 @@ impl RuleSettings {
             return Err(format!("{name} has to be an object with its limits."));
         };
         for (key, value) in given {
-            let Some(&&(limit, _, _, default)) = known.iter().find(|limit| limit.2 == key) else {
+            let Some(&&(limit, ..)) = known.iter().find(|limit| limit.2 == key) else {
                 let names: Vec<_> = known.iter().map(|limit| limit.2).collect();
                 return Err(format!(
                     "{name} has no limit called \"{key}\". It has {}.",
                     names.join(" and ")
                 ));
             };
-            let is_share = key.ends_with("Share");
-            let number = value
-                .as_f64()
-                .filter(|&number| number > 0.0 && (!is_share || number <= 1.0));
-            let Some(number) = number else {
-                let range = if is_share {
+            if !value.as_f64().is_some_and(|it| self.set_limit(limit, it)) {
+                let range = if limit.is_share() {
                     "above 0 and at most 1"
                 } else {
                     "above 0"
                 };
                 return Err(format!("{name}.{key} has to be a number {range}."));
-            };
-            if number != default {
-                self.changed.insert(limit, number);
             }
         }
         Ok(())
@@ -142,9 +157,65 @@ impl RuleSettings {
     }
 
     pub fn limit(&self, limit: RuleLimit) -> f64 {
-        let default = || LIMITS.iter().find(|known| known.0 == limit);
         let changed = self.changed.get(&limit).copied();
-        changed.unwrap_or_else(|| default().map_or(f64::INFINITY, |known| known.3))
+        changed.unwrap_or_else(|| limit.definition().1)
+    }
+
+    pub fn set_off(&mut self, rule: RuleId, is_off: bool) {
+        if is_off {
+            self.off.insert(rule);
+        } else {
+            self.off.remove(&rule);
+        }
+    }
+
+    /// False, and nothing changed, for a number the limit cannot be.
+    pub fn set_limit(&mut self, limit: RuleLimit, number: f64) -> bool {
+        if !limit.allows(number) {
+            return false;
+        }
+        if number == limit.definition().1 {
+            self.changed.remove(&limit);
+        } else {
+            self.changed.insert(limit, number);
+        }
+        true
+    }
+
+    /// In milliseconds, and not below zero.
+    pub fn set_short_query(&mut self, time: f64) {
+        self.short_query = Some(time).filter(|&time| time != SHORT_QUERY_DEFAULT);
+    }
+
+    /// The file for these settings: only what is not as it comes, so that a
+    /// default that gets better reaches everybody who never touched it.
+    pub fn to_json(&self) -> String {
+        let mut entries = Vec::new();
+        if !self.off.is_empty() {
+            let names: Vec<_> = self
+                .off
+                .iter()
+                .map(|r| format!("\"{}\"", r.name()))
+                .collect();
+            entries.push(format!("\"{OFF}\": [{}]", names.join(", ")));
+        }
+        if let Some(time) = self.short_query {
+            entries.push(format!("\"{SHORT_QUERY}\": {time}"));
+        }
+        for rule in RuleId::ALL {
+            let changed = RuleLimit::of(rule).filter_map(|limit| {
+                let number = self.changed.get(&limit)?;
+                Some(format!("\"{}\": {number}", limit.definition().0))
+            });
+            let changed: Vec<_> = changed.collect();
+            if !changed.is_empty() {
+                entries.push(format!("\"{}\": {{ {} }}", rule.name(), changed.join(", ")));
+            }
+        }
+        if entries.is_empty() {
+            return "{}\n".into();
+        }
+        format!("{{\n  {}\n}}\n", entries.join(",\n  "))
     }
 
     /// Runs shorter than this, in milliseconds, are not told where their time

@@ -336,6 +336,11 @@ for example `{"off": ["jitOverhead"], "heapFetches": {"minFetches": 5000}}`.
 `--rules PATH` takes another file and `--default-rules` ignores yours. The limits are
 listed in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md#settings).
 
+The app has the same settings under Settings → Rules, in the same file. It is sandboxed,
+so it has an entitlement for that one folder: a
+`temporary-exception.files.home-relative-path`, which App Store review often refuses.
+If `~/.config` is a link to somewhere else, the sandbox may not let the app follow it.
+
 `--only plan,stages` prints some sections, `--estimate` plans without running,
 and `--help` has the rest. Connections come from options, a URL, or the usual
 `PGHOST`, `PGPASSWORD` and so on; `~/.pgpass` and Unix sockets are not read.

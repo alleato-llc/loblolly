@@ -85,6 +85,15 @@ final class AppModel {
     private(set) var serverInfo: ServerInfo?
     private(set) var slowQueries: [SlowQuery] = []
 
+    /// Which rules the findings go by. The plan on screen is judged again when
+    /// they change, and stays as it is otherwise.
+    var rules = RuleSettings() {
+        didSet {
+            guard rules != oldValue, let document else { return }
+            judge(document)
+        }
+    }
+
     // MARK: Run state
 
     private(set) var runState: RunState = .idle
@@ -310,9 +319,25 @@ final class AppModel {
     // MARK: - Deriving everything from a plan
 
     private func apply(_ document: ExplainDocument, queryText: String, json: String) {
-        self.document = document
+        judge(document)
         self.planJSON = json
         self.planOutline = JSONOutline.build(json: json)
+        layout = PlanLayoutEngine.layout(document)
+        linkedQueryText = queryText
+        linkIndex = queryText.isEmpty
+            ? .empty
+            : QueryLinkIndex.build(document: document, query: queryText)
+
+        selectedNodeID = nil
+        hoveredNodeID = nil
+        recomputeFocus()
+    }
+
+    /// Derives what depends on the rules.
+    private func judge(_ unjudged: ExplainDocument) {
+        var document = unjudged
+        document.rules = rules
+        self.document = document
         let findings = DiagnosticEngine.analyze(document)
         self.findings = findings
 
@@ -344,15 +369,6 @@ final class AppModel {
             })
 
         summary = PlanSummary.build(document: document, findings: findings)
-        layout = PlanLayoutEngine.layout(document)
-        linkedQueryText = queryText
-        linkIndex = queryText.isEmpty
-            ? .empty
-            : QueryLinkIndex.build(document: document, query: queryText)
-
-        selectedNodeID = nil
-        hoveredNodeID = nil
-        recomputeFocus()
     }
 
     // MARK: - Selection and focus

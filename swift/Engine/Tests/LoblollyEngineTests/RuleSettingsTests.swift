@@ -101,4 +101,44 @@ struct RuleSettingsTests {
         // Nor does it vouch for estimates that nobody looked at.
         #expect(!prose.contains("estimates track reality"))
     }
+
+    /// As the Rust implementation writes it too.
+    @Test("What is written is what is read")
+    func roundTrip() throws {
+        let file = """
+            {
+              "off": ["diskSort", "jitOverhead"],
+              "shortQueryMs": 50,
+              "hotspot": { "minShare": 0.07, "minMs": 2.5 },
+              "heapFetches": { "minFetches": 5000 }
+            }
+
+            """
+        #expect(try RuleSettings(json: file).json == file)
+        #expect(RuleSettings().json == "{}\n")
+    }
+
+    @Test("A form takes percentages and refuses the rest")
+    func form() {
+        var rules = RuleSettings()
+        func accepts(_ edit: (inout RuleSettings) -> Bool) -> Bool { edit(&rules) }
+        let start = rules
+        // Putting back what a field shows changes nothing.
+        for limit in RuleLimit.allCases {
+            #expect(accepts { $0.enter(start.entry(for: limit), for: limit) })
+        }
+        #expect(accepts { $0.enterShortQuery(start.shortQueryEntry) })
+        #expect(rules == RuleSettings())
+
+        #expect(accepts { $0.enter(" 7 ", for: .hotspotShare) })
+        #expect(rules[.hotspotShare] == 0.07)
+        #expect(rules.entry(for: .hotspotShare) == "7")
+        #expect(accepts { $0.enterShortQuery("0") })
+        for text in ["", "0", "101", "-5", "1,5", "1e1", "inf", "."] {
+            #expect(!accepts { $0.enter(text, for: .hotspotShare) }, "\(text)")
+        }
+        #expect(rules[.hotspotShare] == 0.07)
+        #expect(!accepts { $0.enterShortQuery("-1") })
+        #expect(rules.shortQuery == 0)
+    }
 }

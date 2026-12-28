@@ -43,6 +43,17 @@ public enum RuleLimit: CaseIterable, Sendable, Hashable {
         case .jitShare:          return (.jitOverhead, "minShare", 0.20)
         }
     }
+
+    /// The limits of a rule. None for one that can only be turned off.
+    public static func of(_ rule: RuleID) -> [RuleLimit] {
+        allCases.filter { $0.definition.rule == rule }
+    }
+
+    public var isShare: Bool { definition.name.hasSuffix("Share") }
+
+    func allows(_ number: Double) -> Bool {
+        number.isFinite && number > 0 && (!isShare || number <= 1)
+    }
 }
 
 /// Which rules are on, and from where they start to fire: the defaults, but for
@@ -84,7 +95,7 @@ public struct RuleSettings: Sendable, Hashable {
                 guard let time = Self.number(value), time >= 0 else {
                     throw RuleSettingsError("\(key) has to be a number, 0 or more.")
                 }
-                changedShortQuery = time == Self.standardShortQuery ? nil : time
+                setShortQuery(time)
             } else if let rule = RuleID(rawValue: key) {
                 try change(rule, value)
             } else {
@@ -95,7 +106,7 @@ public struct RuleSettings: Sendable, Hashable {
 
     private mutating func change(_ rule: RuleID, _ value: JSONValue) throws {
         let name = rule.rawValue
-        let known = RuleLimit.allCases.filter { $0.definition.rule == rule }
+        let known = RuleLimit.of(rule)
         guard !known.isEmpty else {
             throw RuleSettingsError("\(name) has no limits. It can only be turned off.")
         }
@@ -108,12 +119,10 @@ public struct RuleSettings: Sendable, Hashable {
                 throw RuleSettingsError(
                     "\(name) has no limit called \"\(key)\". It has \(names).")
             }
-            let isShare = key.hasSuffix("Share")
-            guard let number = Self.number(value), number > 0, !isShare || number <= 1 else {
-                let range = isShare ? "above 0 and at most 1" : "above 0"
+            guard let number = Self.number(value), setLimit(limit, to: number) else {
+                let range = limit.isShare ? "above 0 and at most 1" : "above 0"
                 throw RuleSettingsError("\(name).\(key) has to be a number \(range).")
             }
-            if number != limit.definition.standard { changed[limit] = number }
         }
     }
 
@@ -126,6 +135,49 @@ public struct RuleSettings: Sendable, Hashable {
     /// Runs shorter than this, in milliseconds, are not told where their time
     /// went: a large share of nothing is nothing.
     public var shortQuery: Double { changedShortQuery ?? Self.standardShortQuery }
+
+    public mutating func setOff(_ rule: RuleID, _ isOff: Bool) {
+        if isOff { off.insert(rule) } else { off.remove(rule) }
+    }
+
+    /// False, and nothing changed, for a number the limit cannot be.
+    public mutating func setLimit(_ limit: RuleLimit, to number: Double) -> Bool {
+        guard limit.allows(number) else { return false }
+        changed[limit] = number == limit.definition.standard ? nil : number
+        return true
+    }
+
+    /// In milliseconds, and not below zero.
+    public mutating func setShortQuery(_ time: Double) {
+        changedShortQuery = time == Self.standardShortQuery ? nil : time
+    }
+
+    /// The file for these settings: only what is not as it comes, so that a
+    /// default that gets better reaches everybody who never touched it.
+    public var json: String {
+        var entries: [String] = []
+        let names = RuleID.allCases.filter(off.contains).map { "\"\($0.rawValue)\"" }
+        if !names.isEmpty {
+            entries.append("\"\(Self.offKey)\": [\(names.joined(separator: ", "))]")
+        }
+        if let time = changedShortQuery {
+            entries.append("\"\(Self.shortQueryKey)\": \(Self.written(time))")
+        }
+        for rule in RuleID.allCases {
+            let limits = RuleLimit.of(rule).compactMap { limit in
+                changed[limit].map { "\"\(limit.definition.name)\": \(Self.written($0))" }
+            }
+            if !limits.isEmpty {
+                entries.append("\"\(rule.rawValue)\": { \(limits.joined(separator: ", ")) }")
+            }
+        }
+        return entries.isEmpty ? "{}\n" : "{\n  \(entries.joined(separator: ",\n  "))\n}\n"
+    }
+
+    /// Whole numbers without a point.
+    static func written(_ number: Double) -> String {
+        number == number.rounded() && number < 1e15 ? String(Int64(number)) : "\(number)"
+    }
 
     /// A line on what is not as it comes, so that two people who see different
     /// findings on one plan can see why. `nil` when all of it is.

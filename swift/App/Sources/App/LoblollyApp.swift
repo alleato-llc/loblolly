@@ -8,6 +8,7 @@ struct LoblollyApp: App {
     @State private var preferences: Preferences
     @State private var layout = PanelLayout()
     @State private var console: ConsoleModel
+    @State private var rules = RulesModel()
 
     init() {
         // The console's starting mode is a preference, so the preference has to
@@ -26,11 +27,20 @@ struct LoblollyApp: App {
                 .environment(preferences)
                 .environment(layout)
                 .environment(console)
+                .environment(rules)
                 .environment(\.theme, themeManager.current)
                 // Must stay at or above the sum of the three panes' minimum
                 // widths (380 + 420 + 330) or the split view fights the window.
                 .frame(minWidth: 1_180, minHeight: 720)
-                .task { await runLaunchHooks() }
+                .onChange(of: rules.settings, initial: true) { model.rules = rules.settings }
+                // The file may have been changed by hand meanwhile.
+                .onReceive(NotificationCenter.default.publisher(
+                    for: NSApplication.didBecomeActiveNotification)) { _ in rules.load() }
+                .task {
+                    // Before any plan, which `onChange` does not promise.
+                    model.rules = rules.settings
+                    await runLaunchHooks()
+                }
         }
         .defaultSize(width: 1_600, height: 1_000)
         .windowToolbarStyle(.unified(showsTitle: true))
@@ -107,6 +117,7 @@ struct LoblollyApp: App {
                 .environment(themeManager)
                 .environment(preferences)
                 .environment(layout)
+                .environment(rules)
                 .environment(\.theme, themeManager.current)
         }
     }
@@ -125,7 +136,8 @@ struct LoblollyApp: App {
     /// * `LOBLOLLY_DEMO_PLAN=<name>` loads a bundled plan from `Samples/`,
     ///   which shows the whole interface with no database at all.
     /// * `LOBLOLLY_AUTORUN=1` runs the current query on launch, with ANALYZE.
-    /// * `LOBLOLLY_DUMP_RESULTS=<path>` writes the collected rows to a file.
+    /// * `LOBLOLLY_DUMP_RESULTS=<path>` writes the collected rows to a file, with
+    ///   the findings and what is said about the rules' settings.
     /// * `LOBLOLLY_CONSOLE=<command>` runs one console command at launch,
     ///   which is how the console's own path gets checked without typing.
     /// * `LOBLOLLY_SELECT=<id>` selects a node, so the focus treatment and the
@@ -188,6 +200,8 @@ struct LoblollyApp: App {
             } else {
                 lines.append("NORESULT\t\(model.resultAbsence)")
             }
+            lines += model.findings.map { "FINDING\t\($0.rule.rawValue)" }
+            lines.append("RULES\t\(rules.note ?? "defaults")")
             if case .failed(let message) = model.runState {
                 lines.append("ERROR\t\(message)")
             }

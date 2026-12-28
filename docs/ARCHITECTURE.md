@@ -227,7 +227,12 @@ excuses.
   who see different things in one plan cannot tell why.
 
 The usual place is `$XDG_CONFIG_HOME/loblolly/rules.json`, or `~/.config/…` without
-that. The command-line tools read it. The apps do not yet.
+that. The command-line tools and the apps share it. The Mac app looks in `~/.config`
+only, because its sandbox lets it into that one folder.
+
+A tool that runs once stops at a mistake in the file. An app goes on with the defaults
+and says so, and does not write over the file unless told to. What an app writes holds
+only what was changed, so that a better default reaches everybody who never touched it.
 
 ## Metrics vocabulary
 

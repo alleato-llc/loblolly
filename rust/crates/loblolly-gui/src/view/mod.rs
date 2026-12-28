@@ -6,6 +6,7 @@ mod breakdown;
 mod connection;
 mod diagram;
 mod query;
+mod rules;
 
 use crate::app::{App, Divider, Message, Sample, WindowAction};
 use crate::keys::spelled;
@@ -85,6 +86,8 @@ pub fn view(app: &App) -> View<'_> {
         .style(move |_| container::background(colors.bg));
     if app.is_connection_shown {
         connection::over(window, app)
+    } else if let Some(form) = &app.rules_form {
+        rules::over(window, app, form)
     } else if app.waiting_sample.is_some() {
         replace_question(window)
     } else {
@@ -144,6 +147,7 @@ fn toolbar(app: &App) -> View<'_> {
         button::ghost("Save…", Message::SavePlan)
             .padding([6, 8])
             .on_press_maybe(app.loaded.is_some().then_some(Message::SavePlan)),
+        button::ghost("Rules…", Message::ShowRules).padding([6, 8]),
         Space::new().width(Length::Fill),
         text(if is_idle { "" } else { "Running…" })
             .size(12)

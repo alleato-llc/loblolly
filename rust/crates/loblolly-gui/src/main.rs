@@ -43,7 +43,8 @@ fn boot() -> (App, Task<Message>) {
     let opened = std::env::args_os().nth(1).map(PathBuf::from);
     let open = opened.map_or_else(Task::none, |path| update(&mut app, Message::OpenFile(path)));
     let appearance = iced::system::theme().map(appearance);
-    (app, Task::batch([appearance, open]))
+    let rules = update(&mut app, Message::ReadRules);
+    (app, Task::batch([appearance, rules, open]))
 }
 
 fn appearance(mode: iced::theme::Mode) -> Message {
@@ -123,6 +124,7 @@ fn subscription(_: &App) -> Subscription<Message> {
         window::open_events().map(Message::WindowOpened),
         event::listen_with(|event, status, _| match event {
             Event::Window(window::Event::FileDropped(path)) => Some(Message::OpenFile(path)),
+            Event::Window(window::Event::Focused) => Some(Message::ReadRules),
             // The editor has handled those that were pressed in it.
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
                 if status == event::Status::Ignored =>

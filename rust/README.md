@@ -16,7 +16,8 @@ loblolly --test-db -f query.sql --tui      # the database in docker/
 The rules can be turned off and their limits moved in `~/.config/loblolly/rules.json`,
 for example `{"off": ["jitOverhead"], "heapFetches": {"minFetches": 5000}}`.
 `--rules PATH` takes another file and `--default-rules` ignores yours. The limits are
-listed in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md#settings).
+listed in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md#settings). The window has
+them behind its "Rules…" button, in the same file.
 
 `--only plan,stages` prints some sections, `--estimate` plans without running,
 and `--help` has the rest. Connections come from options, a URL, or the usual
