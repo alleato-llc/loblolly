@@ -156,6 +156,9 @@ impl Page<'_> {
         if let Some(advice) = &finding.recommendation {
             self.text(advice, self.theme.good());
         }
+        if let Some(index) = &finding.suggested_index {
+            self.text(index, self.theme.accent());
+        }
     }
 
     /// For a plan with nothing wrong.

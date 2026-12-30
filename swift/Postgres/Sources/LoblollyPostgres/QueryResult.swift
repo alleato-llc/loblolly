@@ -5,6 +5,8 @@ import Foundation
 public struct ExplainRun: Sendable {
     public let json: String
     public let result: QueryResult?
+    /// What `auto_explain` said, when it was asked. For `QueryReport.nested`.
+    public var messages: [String] = []
 }
 
 /// Rows returned by running the statement itself.

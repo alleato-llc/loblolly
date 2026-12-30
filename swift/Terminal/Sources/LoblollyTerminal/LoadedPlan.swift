@@ -1,6 +1,5 @@
 import Foundation
 import LoblollyEngine
-import LoblollyPostgres
 
 /// A plan with everything worked out from it, ready to show.
 struct LoadedPlan: Sendable {
@@ -30,25 +29,8 @@ struct LoadedPlan: Sendable {
             json: json, query: PlanArchive.queryText(in: json)), rules: rules)
     }
 
-    /// Runs the statement, or only plans it, and times the steps before that.
-    static func explaining(
-        _ sql: String, analyze: Bool, on connection: Connection, rules: RuleSettings
-    ) async throws -> LoadedPlan {
-        var options = ExplainOptions()
-        options.analyze = analyze
-        let service = PostgresService()
-        // One after the other: the second would take processor time from the
-        // query being measured.
-        let run = try await service.explain(
-            sql: sql, options: options,
-            settings: connection.settings, password: connection.password)
-        let statistics = await service.pipelineStatistics(
-            sql: sql, settings: connection.settings, password: connection.password)
-        let query = sql.trimmingCharacters(in: .whitespacesAndNewlines)
-        return LoadedPlan(
-            document: try ExplainParser.parse(json: run.json, query: query),
-            rules: rules,
-            statistics: statistics)
+    func report(name: String) -> QueryReport {
+        QueryReport(name: name, document: document, findings: findings)
     }
 
     func findings(on nodeID: Int) -> [Diagnostic] {

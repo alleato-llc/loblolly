@@ -61,8 +61,9 @@ const comparison: [string, ...string[]][] = [
 // The catalogue in docs/ARCHITECTURE.md, condensed. Keep the two in step.
 const rules = [
   ["hotspot", "a node is at least 25% of the plan's work and 1 ms, in a plan with more than one node and a run of 10 ms or more"],
-  ["rowMisestimate", "the estimate is off by 10x or more on at least 100 rows, and a <code>LIMIT</code> does not explain it"],
+  ["rowMisestimate", "the estimate is off by 10x or more on at least 100 rows, and neither stopping early nor an empty result explains it"],
   ["sequentialScan", "a sequential scan reads at least 10k rows and discards 90% of them"],
+  ["growingScan", "a smaller scan reads at least 1000 rows and discards 99% of them: fast now, and slower as the table grows"],
   ["diskSort", "<code>Sort Method</code> says the sort was external"],
   ["hashSpill", "<code>Hash Batches</code> is above 1: the table did not fit in memory"],
   ["tempFiles", "at least 1 MB of temporary files were written and no sort or hash spill explains them"],
@@ -74,7 +75,7 @@ const rules = [
   ["parallelShortfall", "fewer workers started than were planned"],
   ["ioBound", "at least 1000 blocks were read, and waiting took 30% of the node's time"],
   ["memoizeIneffective", "a cache hit ratio below 50% over at least 1000 lookups"],
-  ["planningDominates", "planning took longer than execution, and more than 5 ms"],
+  ["planningDominates", "planning took longer than execution and more than 5 ms, and execution at least 1 ms"],
   ["triggerOverhead", "triggers took at least 10% of a run of 10 ms or more"],
   ["jitOverhead", "JIT compilation took at least 20% of a run of 10 ms or more"],
   ["noAnalyze", "the plan holds estimates only"],
@@ -234,7 +235,7 @@ const rules = [
 
   <section id="rules">
     <div class="wrap">
-      <h2>Eighteen rules</h2>
+      <h2>Nineteen rules</h2>
       <p class="sub">
         What it looks for, and when each rule fires. The thresholds are
         judgement, written down in <code>docs/ARCHITECTURE.md</code> so they

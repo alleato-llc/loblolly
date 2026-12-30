@@ -115,6 +115,7 @@ struct DetailText {
         text("● \(finding.severity.label): \(finding.title)", theme.severity(finding.severity))
             + text(finding.detail, theme.base)
             + (finding.recommendation.map { text($0, theme.good) } ?? [])
+            + (finding.suggestedIndex.map { text($0, theme.accent) } ?? [])
     }
 
     private var overview: [TextLine] {

@@ -1,17 +1,27 @@
 use clap::{ArgAction, Parser, ValueEnum};
+use loblolly_engine::audit::Order;
+use loblolly_engine::Severity;
 
 const USAGE: &str = "\
 loblolly [OPTIONS] plan.json      a saved plan (EXPLAIN ... FORMAT JSON)
        loblolly [OPTIONS] < plan.json    the same, from standard input
        loblolly [OPTIONS] -c SQL         run a query and explain it
-       loblolly [OPTIONS] -f query.sql   the same, from a file, or - for stdin";
+       loblolly [OPTIONS] -f query.sql   the same, from a file, or - for stdin
+       loblolly [OPTIONS] --foreign-keys list the foreign keys that have no index
+
+Several plans or files, directories of them, and files with several statements give
+a summary with the worst first.";
 
 const NOTES: &str = "\
 Connection settings not given come from PGHOST, PGPORT, PGUSER, PGPASSWORD,
-PGDATABASE and PGSSLMODE.
+PGDATABASE and PGSSLMODE, and a password from ~/.pgpass. A host that starts with a
+slash is the directory of a Unix socket.
 
 A query is run to be measured, inside a transaction that is always rolled back.
-That undoes its changes to tables, not to sequences.";
+That undoes its changes to tables, not to sequences.
+
+Ends with 0, or 1 if something failed, 2 for a mistake in the command line, and 3
+if --fail-on found something.";
 
 /// Read a Postgres query plan in the terminal
 #[derive(Debug, Default, Parser)]
@@ -24,9 +34,9 @@ That undoes its changes to tables, not to sequences.";
     disable_help_flag = true
 )]
 pub struct Args {
-    /// A saved plan, or - for standard input
+    /// Saved plans, or reports written with --json, or - for standard input
     #[arg(conflicts_with_all = ["command", "file"])]
-    pub plan: Option<String>,
+    pub plan: Vec<String>,
 
     /// Run this query and explain it
     // A query may start with a comment, and so look like an option.
@@ -39,9 +49,45 @@ pub struct Args {
     )]
     pub command: Option<String>,
 
-    /// Run the query in this file, or - for standard input
-    #[arg(short, long, value_name = "PATH", allow_hyphen_values = true)]
-    pub file: Option<String>,
+    /// Run the queries in this file, or - for standard input. May be repeated
+    // One at a time, so that a path after it is not taken for another.
+    #[arg(short, long, value_name = "PATH", allow_hyphen_values = true,
+          action = ArgAction::Append, num_args = 1)]
+    pub file: Vec<String>,
+
+    /// A value for $1, or for sqlc's @NAME. Without the = it is NULL. May be repeated
+    #[arg(long, value_name = "NAME=VALUE", allow_hyphen_values = true)]
+    pub param: Vec<String>,
+
+    /// Take values from this file: {"GetOrder": {"1": 42}, "tenant": 7}
+    #[arg(long, value_name = "PATH")]
+    pub params: Option<String>,
+
+    /// Report on the statements inside functions too. Needs a superuser, and slows
+    /// the query down
+    #[arg(long, conflicts_with = "estimate")]
+    pub nested: bool,
+
+    /// List the foreign keys that have no index, and what would make one
+    #[arg(long, conflicts_with_all = ["plan", "command", "file", "tui", "baseline"])]
+    pub foreign_keys: bool,
+
+    /// Print JSON
+    #[arg(long, conflicts_with_all = ["tui", "only"])]
+    pub json: bool,
+
+    /// Compare with an earlier run: a report written with --json, or a plan
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["tui", "only"])]
+    pub baseline: Option<String>,
+
+    /// End with status 3 on a finding this bad or worse. With --baseline, only on a
+    /// new one
+    #[arg(long, value_name = "SEVERITY", value_parser = severity)]
+    pub fail_on: Option<Severity>,
+
+    /// What puts one query of several before another
+    #[arg(long, value_name = "BY", value_enum, default_value = "severity")]
+    pub sort: SortBy,
 
     /// Explore the plan instead of printing it
     #[arg(short = 'i', long)]
@@ -92,6 +138,14 @@ pub struct Args {
     #[arg(short, long, value_name = "DATABASE", help_heading = "Connection")]
     pub dbname: Option<String>,
 
+    /// Run the query as this role, with SET ROLE
+    #[arg(long, help_heading = "Connection")]
+    pub role: Option<String>,
+
+    /// Set this before the query, for its transaction only. May be repeated
+    #[arg(long = "set", value_name = "NAME=VALUE", help_heading = "Connection")]
+    pub settings: Vec<String>,
+
     /// Use the test database in docker/
     #[arg(long, help_heading = "Connection")]
     pub test_db: bool,
@@ -99,6 +153,31 @@ pub struct Args {
     /// Show this
     #[arg(long, short = '?', action = ArgAction::Help)]
     pub help: Option<bool>,
+}
+
+fn severity(name: &str) -> Result<Severity, String> {
+    Severity::named(name).ok_or_else(|| {
+        let names: Vec<_> = Severity::ALL.iter().map(|it| it.name()).collect();
+        format!("Choose from {}.", names.join(", "))
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum SortBy {
+    #[default]
+    Severity,
+    Pages,
+    Time,
+}
+
+impl From<SortBy> for Order {
+    fn from(by: SortBy) -> Self {
+        match by {
+            SortBy::Severity => Self::Severity,
+            SortBy::Pages => Self::Pages,
+            SortBy::Time => Self::Time,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]

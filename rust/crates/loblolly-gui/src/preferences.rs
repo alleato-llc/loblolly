@@ -23,6 +23,8 @@ pub fn to_json(theme: &str, connection: &ConnectionForm) -> String {
         "port": connection.port,
         "database": connection.database,
         "username": connection.username,
+        "role": connection.role,
+        "session": connection.session,
         "tls": tls.map(|(name, _)| name),
     });
     format!("{value:#}\n")
@@ -47,6 +49,8 @@ pub fn from_json(text: &str) -> (String, ConnectionForm) {
     connection.port = port;
     connection.database = database;
     connection.username = username;
+    connection.role = read("role").unwrap_or_default();
+    connection.session = read("session").unwrap_or_default();
     if let Some(tls) = read("tls") {
         let mode = TLS.iter().find(|(name, _)| *name == tls);
         connection.tls = mode.map_or(connection.tls, |(_, mode)| *mode);

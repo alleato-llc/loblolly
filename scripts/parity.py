@@ -5,7 +5,8 @@ Runs both `loblolly` commands on the same input and compares the reports byte
 for byte: every plan in fixtures/, copies of them with figures changed at random
 (the captured plans do not reach every rule or limit), half of those with settings
 for the rules picked at random, and, with --live, the sample queries planned by the
-test database. Settings with a mistake in them have to get the same answer too.
+test database. Then the same plans as JSON, many at once, and against each other.
+Settings with a mistake in them have to get the same answer too.
 
 Live queries are only estimated. Two runs of one query take different times, so
 there is nothing to compare; both read the server's answer with the code that
@@ -56,6 +57,7 @@ LIMITS = {
     "hotspot": {"minShare": 0.25, "minMs": 1},
     "rowMisestimate": {"minFactor": 10, "minRows": 100},
     "sequentialScan": {"minRows": 1e4, "minDiscardedShare": 0.9},
+    "growingScan": {"minRows": 1e3, "minDiscardedShare": 0.99},
     "tempFiles": {"minMegabytes": 1},
     "heapFetches": {"minFetches": 1e3, "minShare": 0.1},
     "nestedLoopBlowup": {"minRepeats": 1e4},
@@ -63,7 +65,7 @@ LIMITS = {
     "joinFilterDiscard": {"minRows": 1e4},
     "ioBound": {"minBlocks": 1e3, "minShare": 0.3},
     "memoizeIneffective": {"minLookups": 1e3, "maxHitShare": 0.5},
-    "planningDominates": {"minMs": 5},
+    "planningDominates": {"minMs": 5, "minExecutionMs": 1},
     "triggerOverhead": {"minShare": 0.1},
     "jitOverhead": {"minShare": 0.2},
 }
@@ -75,6 +77,36 @@ MISTAKES = [
     {"ioBound": {"minShare": 1.5}}, {"b": 1, "a": 1, "\u00e9": 1},
     {"tempFiles": {"minMegabytes": True}, "zebra": 1},
 ]
+
+# Conditions a plan could have, for what index they get. `T.` is the node's alias.
+CONDITIONS = [
+    "(T.id = 5)", "((T.a > 1) AND (T.b = 'x AND y'::text))", "((T.a = 1) OR (T.b = 2))",
+    "((T.name)::text = 'it''s'::text)", "((T.made)::date = '2025-01-01'::date)",
+    "(lower(T.name) = 'x'::text)", "(T.a = T.b)", "(T.\"Odd \"\"name\" = $1)",
+    "((T.c = ANY ('{1,2}'::integer[])) AND (T.a <= 9) AND (T.b >= 3))",
+    "(T.tenant = (current_setting('app.tenant'::text))::integer)", "(T.id <> ALL ('{1}'::int[]))",
+    "(T.ctid = '(0,1)'::tid)", "T.is_open", "(NOT T.is_open)", "(T.été = 'café'::text)",
+    "(id = 5)", "(id = other)", "(id = CURRENT_USER)", "(at > '2025-01-01'::timestamp without time zone)",
+    "((a = 1) AND (b = (c + 1)))", "(T.id = (", "()", "(T.a = 1) AND ", "''", "(T.a ~~ 'x%'::text)",
+]
+
+# A file for sqlc and values for it, with what is easily read in two ways.
+QUERIES = """-- name: ByStatus :many
+-- one; and only one
+SELECT sqlc.embed(o), ';' AS semi FROM shop.orders o
+WHERE o.status = @status AND o.id > sqlc.arg('least') AND '{1,2}'::int[] @> ARRAY[1] LIMIT 3;
+
+/* name: Numbered :one */
+SELECT * FROM shop.customers c WHERE c.id = $1 AND c.id = ANY(@ids::int[]);
+-- name: Missing :one
+SELECT * FROM shop.customers WHERE id = @nowhere AND id = $1;
+-- name: Wrong :exec
+SELECT café, @status FROM shop.orders;;
+DELETE FROM shop.order_items WHERE order_id = 7;
+"""
+VALUES = {
+    "status": "o'pen\\", "least": 5, "ids": [1, 2, None], "Numbered": {"1": 42}, "Wrong": {"status": None},
+}
 
 ANYWHERE = {"Shared Read Blocks": 1e4, "I/O Read Time": 50, "Temp Written Blocks": 1e4}
 
@@ -105,7 +137,7 @@ def compare(case):
     if is_mistake:
         same = swift[0] != 0 and swift[2] == rust[2]
         return name, None if same else f"swift: {swift[2]}rust: {rust[2]}"
-    if swift[0] != 0:
+    if swift[0] != 0 and is_mistake is not None:
         # The wording of an error is each implementation's own, but a run where
         # everything failed has compared nothing.
         return name, f"both failed\n{swift[2]}{rust[2]}"
@@ -127,7 +159,7 @@ def mutate(plan, rng):
     def near_a_limit(node):
         """Puts a pair of figures close to where a rule changes its mind, which
         numbers picked freely almost never are."""
-        share = rng.choice([0.1, 0.25, 0.3, 0.5, 0.6, 0.9]) * rng.uniform(0.9, 1.1)
+        share = min(1, rng.choice([0.1, 0.25, 0.3, 0.5, 0.6, 0.9, 0.99]) * rng.uniform(0.9, 1.1))
         rows, loops = node.get("Actual Rows"), node.get("Actual Loops")
         if not rows or not loops:
             return
@@ -146,7 +178,7 @@ def mutate(plan, rng):
             node["Shared Read Blocks"] = rng.choice([900, 1100, 5000])
             node["I/O Read Time"] = round(node["Actual Total Time"] * loops * share, 3)
         else:
-            total = rng.choice([1e4, 1e5, 5e5, 1e6]) * rng.uniform(0.9, 1.1)
+            total = rng.choice([1e3, 1e4, 1e5, 5e5, 1e6]) * rng.uniform(0.9, 1.1)
             node["Actual Rows"] = max(1, round(total * (1 - share) / loops))
             node["Rows Removed by Filter"] = round(total * share / loops)
 
@@ -157,6 +189,16 @@ def mutate(plan, rng):
         for key, typical in {**EXTRA.get(node["Node Type"], {}), **ANYWHERE}.items():
             if rng.random() < 0.15:
                 node[key] = scale(int(typical))
+        if "Scan" in node["Node Type"]:
+            for key in ("Filter", "Index Cond", "Recheck Cond"):
+                if rng.random() < 0.2:
+                    alias = node.get("Alias") or "t"
+                    node[key] = rng.choice(CONDITIONS).replace("T.", f"{alias}.")
+        if node["Node Type"] == "Nested Loop" and rng.random() < 0.3:
+            node.update({"Inner Unique": rng.random() < 0.5, "Join Type": rng.choice(["Inner", "Semi"])})
+        if rng.random() < 0.02 and "Relation Name" not in node:
+            node.update({"Node Type": "Function Scan", "Function Name": rng.choice(["f", "F x"]),
+                         "Schema": rng.choice(["public", "app", "pg_catalog"])})
         for key, value in list(node.items()):
             is_figure = isinstance(value, (int, float)) and not isinstance(value, bool)
             if is_figure and rng.random() < 0.25:
@@ -178,7 +220,7 @@ def mutate(plan, rng):
             top[key] = scale(top[key])
     if rng.random() < 0.2:
         top["Triggers"] = [
-            {"Trigger Name": name, "Relation": "orders", "Time": scale(20.0), "Calls": 10}
+            {"Trigger Name": name, "Constraint Name": f"{name}_fkey", "Relation": "orders", "Time": scale(20.0), "Calls": 10}
             for name in ("audit", "check")]
     if rng.random() < 0.2:
         top["JIT"] = {"Functions": 12, "Timing": {"Total": scale(20.0)}}
@@ -201,17 +243,30 @@ def cases(options, directory):
     fixtures = sorted((ROOT / "fixtures/plans").glob("*.json"))
     for path in fixtures + sorted((ROOT / "fixtures/rules").glob("*.json")):
         yield path.stem, [str(path)], False
+        yield f"{path.stem} as JSON", ["--json", str(path)], False
     rng = random.Random(options.seed)
+    altered = []
     for number in range(options.mutations):
         source = rng.choice(fixtures)
         path = Path(directory) / f"{number}-{source.name}"
         path.write_text(json.dumps(mutate(json.loads(source.read_text()), rng)))
-        arguments = [str(path)]
+        altered.append(str(path))
+        # Which has every figure and finding in it, and not what a person reads.
+        arguments = ["--json", str(path)] if number % 4 == 0 else [str(path)]
         if number % 2:
             rules = Path(directory) / f"{number}-rules.json"
             rules.write_text(json.dumps(pick_settings(rng)))
             arguments += ["--rules", str(rules)]
         yield f"mutation {number} of {source.stem}", arguments, False
+    for number in range(options.mutations // 30):
+        plans = rng.sample(altered, min(len(altered), 12))
+        order = rng.choice(["severity", "pages", "time"])
+        yield f"batch {number}", ["--sort", order, *plans], False
+        earlier = Path(directory) / f"earlier-{number}.json"
+        earlier.write_text(run("rust", ["--json", *rng.sample(altered, 1), *plans[:9]])[1])
+        yield f"batch {number} read back", ["--json", str(earlier)], False
+        for form in ([], ["--json"]):
+            yield f"comparison {number} {form}", [*form, "--baseline", str(earlier), *plans], False
     for number, mistake in enumerate(MISTAKES):
         rules = Path(directory) / f"mistake-{number}.json"
         rules.write_text(json.dumps(mistake))
@@ -220,6 +275,13 @@ def cases(options, directory):
         for query in json.loads((ROOT / "fixtures/queries.json").read_text())["queries"]:
             yield f"live: {query['name']}", [
                 "--test-db", "--estimate", "--only", UNTIMED, "-c", query["sql"]], False
+        queries, values = Path(directory) / "queries.sql", Path(directory) / "values.json"
+        queries.write_text(QUERIES)
+        values.write_text(json.dumps(VALUES))
+        # Some of it fails, and has to fail alike.
+        yield "live: a file for sqlc", [
+            "--test-db", "--estimate", "--params", str(values), "-f", str(queries)], None
+        yield "live: foreign keys", ["--test-db", "--foreign-keys", "--json"], False
 
 
 def main():

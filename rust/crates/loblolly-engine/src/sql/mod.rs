@@ -1,9 +1,11 @@
 //! Enough SQL to find things in a statement. No grammar.
 
 pub mod links;
+pub mod statements;
 pub mod token;
 
 pub use links::{LinkRole, LinkedRange, QueryLinks};
+pub use statements::{statements, Parameters, Statement};
 pub use token::{tokenize, Token, TokenKind};
 
 /// Whether running a statement might change data, going by its words. One that is

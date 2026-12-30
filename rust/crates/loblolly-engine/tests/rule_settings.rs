@@ -116,6 +116,8 @@ fn every_limit_is_the_one_its_rule_goes_by() {
         ("rowMisestimate", "minRows", "1e9"),
         ("sequentialScan", "minRows", "1e9"),
         ("sequentialScan", "minDiscardedShare", "1"),
+        ("growingScan", "minRows", "1e9"),
+        ("growingScan", "minDiscardedShare", "1"),
         ("tempFiles", "minMegabytes", "1e5"),
         ("heapFetches", "minFetches", "1e9"),
         ("nestedLoopBlowup", "minRepeats", "1e9"),
@@ -126,6 +128,7 @@ fn every_limit_is_the_one_its_rule_goes_by() {
         ("memoizeIneffective", "minLookups", "1e9"),
         ("memoizeIneffective", "maxHitShare", "0.01"),
         ("planningDominates", "minMs", "1e6"),
+        ("planningDominates", "minExecutionMs", "1e6"),
         ("jitOverhead", "minShare", "0.99"),
     ];
     for (name, key, value) in cases {

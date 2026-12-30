@@ -13,15 +13,15 @@ fn the_definition_is_consistent() {
 #[test]
 fn plans_and_queries() {
     assert_eq!(
-        parse(&["plan.json"]).unwrap().plan.as_deref(),
-        Some("plan.json")
+        parse(&["plan.json", "b.json"]).unwrap().plan,
+        ["plan.json", "b.json"]
     );
-    assert_eq!(parse(&["-"]).unwrap().plan.as_deref(), Some("-"));
+    assert_eq!(parse(&["-"]).unwrap().plan, ["-"]);
     assert_eq!(
-        parse(&["--file=q.sql"]).unwrap().file.as_deref(),
-        Some("q.sql")
+        parse(&["--file=q.sql", "-f", "r.sql"]).unwrap().file,
+        ["q.sql", "r.sql"]
     );
-    assert_eq!(parse(&["-f", "-"]).unwrap().file.as_deref(), Some("-"));
+    assert_eq!(parse(&["-f", "-"]).unwrap().file, ["-"]);
     let query = "-- hi\nSELECT 1";
     assert_eq!(
         parse(&["-c", query]).unwrap().command.as_deref(),
@@ -55,7 +55,10 @@ fn mistakes() {
     for arguments in [
         &["--nope"][..],
         &["-c"],
-        &["a.json", "b.json"],
+        &["--fail-on", "awful", "a.json"],
+        &["--json", "--tui", "a.json"],
+        &["--nested", "--estimate", "-c", "SELECT 1"],
+        &["--foreign-keys", "a.json"],
         &["a.json", "-c", "SELECT 1"],
         &["-f", "q.sql", "-c", "SELECT 1"],
         &["--only", "plan,everything"],

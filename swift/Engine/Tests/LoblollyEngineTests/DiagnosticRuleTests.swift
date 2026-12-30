@@ -209,9 +209,12 @@ struct DiagnosticRuleTests {
               "Startup Cost": 0, "Total Cost": 1, "Plan Rows": 1, "Plan Width": 4,
               "Actual Startup Time": 0, "Actual Total Time": 0.5,
               "Actual Rows": 1, "Actual Loops": 1},
-              "Planning Time": 40.0, "Execution Time": 0.6}]
+              "Planning Time": 40.0, "Execution Time": 1.6}]
             """
         let found = try expectFires(.planningDominates, in: try findings(json))
+        // Against next to nothing, any planning at all is the longer of the two.
+        let quick = json.replacingOccurrences(of: "1.6", with: "0.6")
+        #expect(!(try findings(quick)).contains { $0.rule == .planningDominates })
         #expect(found?.recommendation?.contains("prepared statement") == true)
     }
 

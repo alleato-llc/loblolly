@@ -55,53 +55,18 @@ extension DiagnosticEngine {
                     Planner expected \(Fmt.rows(metrics.planRows)) rows per loop but got \
                     \(Fmt.rows(metrics.actualRows)).
                     """,
-                recommendation: metrics.estimateWasLow
+                recommendation: guessingFunction(below: node).map(functionAdvice)
+                    ?? (metrics.estimateWasLow
                     ? "Underestimates push the planner toward nested loops and undersized "
                         + "hashes. Run ANALYZE on the underlying tables; if the columns are "
                         + "correlated, add CREATE STATISTICS."
                     : "Overestimates can cause needless sorts and hash joins. Run ANALYZE "
-                        + "on the underlying tables.",
+                        + "on the underlying tables."),
                 nodeID: node.id,
                 metric: Fmt.factor(factor)))
         }
 
-        // --- Sequential scans -----------------------------------------------
-        if node.kind == .seqScan {
-            // Totals over every loop: a scan of 9k rows run 200 times on the
-            // inner side of a join read 1.8M rows, not 9k.
-            let returned = metrics.totalActualRows ?? metrics.planRows
-            let removed = metrics.acrossLoops(metrics.rowsRemovedByFilter) ?? 0
-            let examined = returned + removed
-            if examined >= document.rules[.seqScanRows],
-               removed / examined >= document.rules[.seqScanDiscarded] {
-                let discardRatio = removed / examined
-                // Say why more rows were read than the table holds. Not for a
-                // parallel-aware scan: that shares one pass between processes.
-                let times: String
-                if !document.loopsCountProcesses(node), metrics.actualLoops > 1 {
-                    times = ", over \(Fmt.rows(metrics.actualLoops)) runs"
-                } else if !node.parallelAware, metrics.actualLoops > 1 {
-                    times = ", because each of \(Fmt.rows(metrics.actualLoops)) "
-                        + "processes scanned the whole table"
-                } else {
-                    times = ""
-                }
-                findings.append(Diagnostic(
-                    rule: .sequentialScan,
-                    severity: examined >= 500_000 ? .high : .moderate,
-                    title: "Sequential scan on \(node.qualifiedRelation ?? "table") "
-                        + "discards \(Fmt.percent(discardRatio)) of rows",
-                    detail: """
-                        Read \(Fmt.rows(examined)) rows and returned \(Fmt.rows(returned))\
-                        \(times). \
-                        \(node.raw["Filter"]?.stringValue.map { "Filter: \($0)" } ?? "")
-                        """.trimmingCharacters(in: .whitespacesAndNewlines),
-                    recommendation: "An index on the filtered column(s) would let Postgres "
-                        + "skip the rows it is currently reading and throwing away.",
-                    nodeID: node.id,
-                    metric: Fmt.rows(examined)))
-            }
-        }
+        findings += scanFindings(node, in: document)
 
         // --- Filters doing most of the work ---------------------------------
         if node.kind != .seqScan,
@@ -117,6 +82,7 @@ extension DiagnosticEngine {
                     detail: "Discarded \(Fmt.rows(removed)) rows, kept \(Fmt.rows(returned)).",
                     recommendation: "Push the predicate into an index condition so the rows "
                         + "are never read.",
+                    suggestedIndex: IndexAdvice.candidate(for: node, in: document),
                     nodeID: node.id,
                     metric: Fmt.rows(removed)))
             }

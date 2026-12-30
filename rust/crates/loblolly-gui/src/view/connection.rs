@@ -23,7 +23,7 @@ pub fn over<'a>(base: impl Into<View<'a>>, app: &'a App) -> View<'a> {
         Some(Ok(())) => ("Connected.", colors.success),
         Some(Err(error)) => (error.as_str(), colors.danger),
         None => (
-            "The password is not saved, and has to be given again next time.",
+            "The password is not saved. Left empty, it comes from ~/.pgpass.",
             colors.muted,
         ),
     };
@@ -53,6 +53,18 @@ pub fn over<'a>(base: impl Into<View<'a>>, app: &'a App) -> View<'a> {
                 Message::TestConnection,
             ),
         ),
+        row![
+            iced::widget::container(field("Run as role", "the user", &form.role, Field::Role))
+                .width(Length::FillPortion(1)),
+            iced::widget::container(field(
+                "Session settings",
+                "app.tenant=7, …",
+                &form.session,
+                Field::Session
+            ))
+            .width(Length::FillPortion(2)),
+        ]
+        .spacing(10),
         labeled("TLS", segmented(&TLS, form.tls, Message::Tls)),
         text(outcome).size(12).color(outcome_color),
         row![

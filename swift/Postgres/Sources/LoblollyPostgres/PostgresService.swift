@@ -1,14 +1,20 @@
 import Foundation
 import Logging
 import NIOCore
-import NIOSSL
 import PostgresNIO
 import LoblollyEngine
 
 public enum PostgresServiceError: LocalizedError {
     case emptyStatement
     case noResult
+    /// The statement has this many placeholders like `$1`, and was given another
+    /// number of values.
+    case parameters(Int)
+    case autoExplain
+    /// The server answered, and refused.
     case server(String)
+    /// There was no usable answer.
+    case unreachable(String)
 
     public var errorDescription: String? {
         switch self {
@@ -16,7 +22,13 @@ public enum PostgresServiceError: LocalizedError {
             return "There is no statement to explain."
         case .noResult:
             return "The server ran EXPLAIN but returned no rows."
-        case .server(let message):
+        case .parameters(let count):
+            return "The query has \(count) parameter(s), such as $1. Put values in their place to "
+                + "explain it."
+        case .autoExplain:
+            return "Plans inside functions come from auto_explain, which only a superuser may set "
+                + "up. Connect as one, and use --role to run the query as somebody else."
+        case .server(let message), .unreachable(let message):
             return message
         }
     }
@@ -40,46 +52,7 @@ public actor PostgresService {
 
     // MARK: - Connection
 
-    private func configuration(
-        for settings: ConnectionSettings,
-        password: String?,
-        channel: (any Channel)? = nil
-    ) throws -> PostgresConnection.Configuration {
-        let tls: PostgresConnection.Configuration.TLS
-        switch settings.tlsMode {
-        case .disable:
-            tls = .disable
-        case .prefer:
-            tls = .prefer(try NIOSSLContext(configuration: .clientDefault))
-        case .require:
-            tls = .require(try NIOSSLContext(configuration: .clientDefault))
-        }
-
-        if let channel {
-            var configuration = PostgresConnection.Configuration(
-                establishedChannel: channel,
-                tls: tls,
-                username: settings.username,
-                password: password,
-                database: settings.database)
-            // The driver did not open this channel, so it does not know the name
-            // the certificate has to match.
-            // An address is not a name, and is refused as one.
-            if (try? SocketAddress(ipAddress: settings.host, port: settings.port)) == nil {
-                configuration.options.tlsServerName = settings.host
-            }
-            return configuration
-        }
-        return PostgresConnection.Configuration(
-            host: settings.host,
-            port: settings.port,
-            username: settings.username,
-            password: password,
-            database: settings.database,
-            tls: tls)
-    }
-
-    private func withConnection<T: Sendable>(
+    func withConnection<T: Sendable>(
         _ settings: ConnectionSettings,
         password: String?,
         channel: (any Channel)? = nil,
@@ -89,8 +62,7 @@ public actor PostgresService {
         do {
             connection = try await PostgresConnection.connect(
                 on: channel?.eventLoop ?? MultiThreadedEventLoopGroup.singleton.next(),
-                configuration: try configuration(
-                    for: settings, password: password, channel: channel),
+                configuration: settings.configuration(password: password, channel: channel),
                 id: 1,
                 logger: logger)
         } catch {
@@ -136,7 +108,7 @@ public actor PostgresService {
         }
         text += ". Check that the server is running, and that the user, database "
             + "and password are correct."
-        return PostgresServiceError.server(text)
+        return PostgresServiceError.unreachable(text)
     }
 
     /// Reads a whole result set as strings, with NULL as the empty string.
@@ -147,13 +119,20 @@ public actor PostgresService {
         _ connection: PostgresConnection,
         _ sql: String
     ) async throws -> [[String]] {
-        let result = try await PostgresReader(connection: connection, logger: logger)
-            .read(sql, limit: .max)
+        let result = try await reader(connection).read(sql, limit: .max)
         return result.rows.map { $0.map { $0 ?? "" } }
     }
 
-    private func execute(_ connection: PostgresConnection, _ sql: String) async throws {
-        try await PostgresReader(connection: connection, logger: logger).run(sql)
+    func reader(_ connection: PostgresConnection) -> PostgresReader {
+        PostgresReader(connection: connection, logger: logger)
+    }
+
+    /// The statement alone: no `EXPLAIN` of its own, and no semicolon, which is fine
+    /// when typed but not inside another `EXPLAIN`.
+    static func bareStatement(_ sql: String) -> String {
+        SQLInspector.strippingExplain(sql)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingTrailingSemicolons()
     }
 
     // MARK: - Public API
@@ -188,6 +167,11 @@ public actor PostgresService {
     /// That makes it safe to analyze an UPDATE or DELETE: the plan and the real
     /// timings come back, and the rows are restored.
     ///
+    /// `parameters` are values for `$1` and on, as Postgres reads them from a
+    /// string, with nil for NULL. `nested` has the server report on the statements
+    /// inside functions too. It slows the run down, and needs the right to load
+    /// `auto_explain`.
+    ///
     /// `collectingRows` asks for the statement's output as well. There is no
     /// way to get both from one execution -- `EXPLAIN ANALYZE` runs the query
     /// and discards its rows -- so this runs it a second time. Two consequences
@@ -199,42 +183,63 @@ public actor PostgresService {
         options: ExplainOptions,
         settings: ConnectionSettings,
         password: String?,
+        parameters: [String?] = [],
+        nested: Bool = false,
         collectingRows rowLimit: Int? = nil
     ) async throws -> ExplainRun {
-        let statement = SQLInspector
-            .strippingExplain(sql)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            // A trailing semicolon is fine when typed, but not inside EXPLAIN.
-            .trimmingTrailingSemicolons()
-
+        let statement = Self.bareStatement(sql)
         guard !statement.isEmpty else { throw PostgresServiceError.emptyStatement }
+        let count = SQLStatement.parameterCount(in: statement)
+        guard count == parameters.count else { throw PostgresServiceError.parameters(count) }
 
-        return try await withConnection(settings, password: password) { connection in
-            // Always open a transaction: SET LOCAL needs one, and rolling back
-            // is what guarantees ANALYZE cannot leave changes behind.
-            try await execute(connection, "BEGIN READ WRITE")
+        // Positions are reported in the text as typed, which may itself have
+        // started with an EXPLAIN that was taken off.
+        let typed = sql.range(of: statement)
+            .map { sql.distance(from: sql.startIndex, to: $0.lowerBound) } ?? 0
 
+        let channel = nested ? try await openChannel(settings) : nil
+        return try await withConnection(
+            settings, password: password, channel: channel
+        ) { connection in
+            let reader = reader(connection)
             do {
-                let timeout = max(1, settings.statementTimeoutSeconds)
-                try await execute(
-                    connection, "SET LOCAL statement_timeout = '\(timeout)s'")
-
-                let path = settings.searchPath.trimmingCharacters(in: .whitespaces)
-                if !path.isEmpty {
-                    try await execute(connection, "SET LOCAL search_path = \(path)")
+                try await reader.begin("READ WRITE", settings)
+                var collector: NoticeCollector?
+                if let channel {
+                    try await loadAutoExplain(reader)
+                    collector = try await NoticeCollector.attach(to: channel)
                 }
+                try await reader.assumeRole(settings)
 
-                let prefix = "EXPLAIN (\(options.clause)) "
+                var explain = "EXPLAIN (\(options.clause)) "
+                var offset = explain.count - typed
+                if parameters.isEmpty {
+                    explain += statement
+                } else {
+                    // The values are for this plan, as they are for an application's
+                    // prepared statement the first times that it runs.
+                    let prefix = "PREPARE loblolly_query AS "
+                    do {
+                        try await reader.run(prefix + statement)
+                    } catch {
+                        throw ShiftedPostgresError(
+                            underlying: error, offset: prefix.count - typed)
+                    }
+                    try await reader.run("SET LOCAL plan_cache_mode = force_custom_plan")
+                    let values = parameters.map { $0.map(SQLText.string) ?? "NULL" }
+                    explain += "EXECUTE loblolly_query(\(values.joined(separator: ", ")))"
+                    // A position in this is not one in what was typed.
+                    offset = .max
+                }
                 let rows: [[String]]
                 do {
-                    rows = try await textRows(connection, prefix + statement)
+                    rows = try await textRows(connection, explain)
                 } catch {
-                    // Report positions in the text as typed, which may itself
-                    // have started with an EXPLAIN that was taken off.
-                    let typed = sql.range(of: statement)
-                        .map { sql.distance(from: sql.startIndex, to: $0.lowerBound) } ?? 0
-                    throw ShiftedPostgresError(
-                        underlying: error, offset: prefix.count - typed)
+                    throw ShiftedPostgresError(underlying: error, offset: offset)
+                }
+                var messages: [String] = []
+                if let channel, let collector {
+                    messages = try await collector.take(on: channel).map(\.message)
                 }
 
                 // FORMAT JSON returns the whole document in a single cell, but
@@ -245,81 +250,45 @@ public actor PostgresService {
                 // Second execution, after the measurement, still inside the
                 // transaction that is about to be rolled back.
                 var result: QueryResult?
-                if let rowLimit {
-                    let reader = PostgresReader(connection: connection, logger: logger)
+                if let rowLimit, parameters.isEmpty {
                     result = SQLInspector.supportsCursor(statement)
                         ? try await reader.readThroughCursor(statement, limit: rowLimit)
                         : try await reader.read(statement, limit: rowLimit)
                 }
 
-                try await execute(connection, "ROLLBACK")
-                return ExplainRun(json: json, result: result)
+                try await reader.run("ROLLBACK")
+                return ExplainRun(json: json, result: result, messages: messages)
             } catch {
-                try? await execute(connection, "ROLLBACK")
+                try? await reader.run("ROLLBACK")
                 throw error
             }
         }
     }
 
-    /// Times the steps before planning, by asking the server to `PREPARE` the
-    /// statement with its parser statistics on. The statement is not run.
-    ///
-    /// On a connection of its own. Preparing a statement fills the session's
-    /// catalog caches, which would flatter the planning time of an `EXPLAIN`
-    /// that came after it; and after one, it would be flattered itself.
-    ///
-    /// Never throws. The plan is what was asked for, and it is still good when
-    /// this extra is not to be had.
-    public func pipelineStatistics(
-        sql: String, settings: ConnectionSettings, password: String?
-    ) async -> ServerStatistics {
-        let statement = SQLInspector.strippingExplain(sql)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingTrailingSemicolons()
+    /// Has `auto_explain` send its reports to this session, whatever it is set to do.
+    private func loadAutoExplain(_ reader: PostgresReader) async throws {
+        let settings = [
+            "auto_explain.log_min_duration = 0", "auto_explain.log_analyze = on",
+            "auto_explain.log_buffers = on", "auto_explain.log_verbose = on",
+            "auto_explain.log_triggers = on", "auto_explain.log_format = json",
+            "auto_explain.log_nested_statements = on", "auto_explain.sample_rate = 1",
+            "auto_explain.log_level = notice", "client_min_messages = notice",
+        ]
         do {
-            // Opened here rather than by the driver, which keeps the channel to
-            // itself and drops the messages this is after.
-            let channel = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
-                .connect(host: settings.host, port: settings.port).get()
-            return try await withConnection(
-                settings, password: password, channel: channel
-            ) { connection in
-                try await execute(connection, "BEGIN READ ONLY")
-                try await execute(
-                    connection,
-                    "SET LOCAL statement_timeout = '\(max(1, settings.statementTimeoutSeconds))s'")
-                let path = settings.searchPath.trimmingCharacters(in: .whitespaces)
-                if !path.isEmpty {
-                    try await execute(connection, "SET LOCAL search_path = \(path)")
-                }
-                do {
-                    try await execute(connection, "SET LOCAL log_parser_stats = on")
-                } catch let error as PSQLError
-                    where error.serverInfo?[.sqlState] == "42501" {
-                    return .unavailable(
-                        "Timing parse, analyse and rewrite needs a superuser, or "
-                        + "GRANT SET ON PARAMETER log_parser_stats (Postgres 15 and later).")
-                }
-                try await execute(connection, "SET LOCAL client_min_messages = log")
+            try await reader.run("LOAD 'auto_explain'")
+            for setting in settings { try await reader.run("SET LOCAL \(setting)") }
+        } catch let error as PSQLError where error.serverInfo?[.sqlState] == "42501" {
+            throw PostgresServiceError.autoExplain
+        }
+    }
 
-                let collector = try await NoticeCollector.attach(to: channel)
-                do {
-                    try await execute(connection, "PREPARE loblolly_pipeline AS \(statement)")
-                } catch let error as PSQLError
-                    where error.serverInfo?[.sqlState] == "42601" {
-                    // The same text has just been explained, so what is wrong is
-                    // the kind of statement: EXPLAIN takes a few PREPARE does not.
-                    return .unavailable(
-                        "Postgres cannot time parse, analyse and rewrite for this kind of statement.")
-                }
-                let notices = try await collector.take(on: channel)
-                try await execute(connection, "ROLLBACK")
-                return ServerStatistics(notices: notices)
-            }
+    private func openChannel(_ settings: ConnectionSettings) async throws -> any Channel {
+        do {
+            return try await settings.openChannel()
         } catch {
-            return .unavailable(
-                "Parse, analyse and rewrite could not be timed. "
-                + PostgresCellText.message(for: error))
+            throw PostgresServiceError.unreachable(
+                "Could not reach \(settings.displayTarget): \(error). Check that the server is "
+                + "running, and that the user, database and password are correct.")
         }
     }
 

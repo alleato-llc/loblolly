@@ -1,6 +1,7 @@
 //! What the plan's figures mean.
 
 pub mod diagnostic;
+pub mod index_advice;
 mod metric_texts;
 pub mod metrics;
 pub mod node_guide;

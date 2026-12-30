@@ -5,6 +5,7 @@ public enum RuleLimit: CaseIterable, Sendable, Hashable {
     case hotspotShare, hotspotTime
     case misestimateFactor, misestimateRows
     case seqScanRows, seqScanDiscarded
+    case growingScanRows, growingScanDiscarded
     case tempMegabytes
     case heapFetches, heapFetchShare
     case nestedLoopRepeats
@@ -12,7 +13,7 @@ public enum RuleLimit: CaseIterable, Sendable, Hashable {
     case joinFilterRows
     case ioBlocks, ioShare
     case memoizeLookups, memoizeHitRatio
-    case planningTime
+    case planningTime, planningExecution
     case triggerShare
     case jitShare
 
@@ -27,6 +28,10 @@ public enum RuleLimit: CaseIterable, Sendable, Hashable {
         case .misestimateRows:   return (.rowMisestimate, "minRows", 100)
         case .seqScanRows:       return (.sequentialScan, "minRows", 10_000)
         case .seqScanDiscarded:  return (.sequentialScan, "minDiscardedShare", 0.90)
+        // For every run of the scan: a table of five rows read a thousand times
+        // is not one that grows.
+        case .growingScanRows:   return (.growingScan, "minRows", 1_000)
+        case .growingScanDiscarded: return (.growingScan, "minDiscardedShare", 0.99)
         case .tempMegabytes:     return (.tempFiles, "minMegabytes", 1)
         case .heapFetches:       return (.heapFetches, "minFetches", 1_000)
         case .heapFetchShare:    return (.heapFetches, "minShare", 0.10)
@@ -39,6 +44,8 @@ public enum RuleLimit: CaseIterable, Sendable, Hashable {
         case .memoizeLookups:    return (.memoizeIneffective, "minLookups", 1_000)
         case .memoizeHitRatio:   return (.memoizeIneffective, "maxHitShare", 0.50)
         case .planningTime:      return (.planningDominates, "minMs", 5)
+        // Against less than this, any planning at all is the longer of the two.
+        case .planningExecution: return (.planningDominates, "minExecutionMs", 1)
         case .triggerShare:      return (.triggerOverhead, "minShare", 0.10)
         case .jitShare:          return (.jitOverhead, "minShare", 0.20)
         }

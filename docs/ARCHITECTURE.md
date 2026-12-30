@@ -110,6 +110,16 @@ every scan that reads it does; other InitPlans are out of a limit's reach.
 Everything below such a node runs to completion and its estimates are fair to
 judge.
 
+**Other things stop a node early too, with no `LIMIT` to say so.** A Merge Join
+stops when either side runs out. A Nested Loop leaves its inner side after one match
+if it is a semi or anti join or says `Inner Unique`. An `EXISTS` stops at its first
+row: as a SubPlan it is mentioned as `EXISTS(SubPlan 1)`, and as an InitPlan it is
+the one whose `Plan Width` is 0. All are excused as below a limit.
+
+**Finding nothing is not a planner error.** A planner cannot know that a value is
+missing, so when the statement returns no rows (a write: when it is given none), a
+node that returned none is not reported for having been expected to.
+
 **Estimation error is per-loop.** `Plan Rows` and `Actual Rows` are both
 per-iteration figures. Neither is scaled by loops before comparing. Three cases
 have nothing to compare: a node with 0 loops never ran, `BitmapAnd` and
@@ -146,7 +156,7 @@ produces, and `auto_explain` output opens with its query already attached.
 
 ## Diagnostics
 
-Eighteen rules, ranked by severity (`info`, `low`, `moderate`, `high`,
+Nineteen rules, ranked by severity (`info`, `low`, `moderate`, `high`,
 `critical`). The limits below are the defaults; see [Settings](#settings). They are one implementation's judgement, not part of the
 contract — but a port that ships wildly different ones is a different tool.
 
@@ -162,6 +172,7 @@ the direction that does damage. Rows below are totals across loops.
 | `hotspot` | a node is ≥25% of the plan's work, ≥1ms, the plan has >1 node and the run took ≥10ms |
 | `rowMisestimate` | estimate off ≥10× on ≥100 rows, and the LIMIT rules do not excuse it |
 | `sequentialScan` | a seq scan reads ≥10k rows and discards ≥90% |
+| `growingScan` | a seq scan too small for `sequentialScan` reads ≥1000 rows in one run and discards ≥99% |
 | `diskSort` | `Sort Method` contains "external" |
 | `hashSpill` | `Hash Batches` > 1 |
 | `tempFiles` | ≥1MB of temp blocks written with no sort or hash spill, here or in a hash just beneath, to explain them |
@@ -173,13 +184,33 @@ the direction that does damage. Rows below are totals across loops.
 | `parallelShortfall` | fewer workers launched than planned |
 | `ioBound` | ≥1000 blocks read and ≥30% of the node's own time spent waiting on its own reads |
 | `memoizeIneffective` | hit ratio <50% over ≥1000 lookups |
-| `planningDominates` | planning time exceeds execution and is >5ms |
+| `planningDominates` | planning time exceeds execution and is >5ms, and execution took ≥1ms |
 | `triggerOverhead` | triggers are ≥10% of a runtime of ≥10ms |
 | `jitOverhead` | JIT compilation is ≥20% of a runtime of ≥10ms |
 | `noAnalyze` | the plan has no measurements at all |
 
 Rules stay quiet on small numbers by design. A healthy plan should produce an
-empty list, not a wall of technically-true trivia.
+empty list, not a wall of technically-true trivia. `growingScan` is the one that
+speaks of a plan that is fast today, and it is never worse than low.
+
+`ANALYZE` is not the advice for a function's rows. The planner goes by the `ROWS`
+that the function declares, 1,000 by default, so where no table is below the node the
+advice is `ALTER FUNCTION … ROWS`, and none for one in `pg_catalog`.
+
+### Suggested indexes
+
+`sequentialScan`, `growingScan` and `filterDiscard` come with a `CREATE INDEX` when
+one can be read out of the node's conditions: columns compared for equality first, in
+the order they appear, then the first with a range. Only what an ordinary index
+serves counts. `OR`, a function of a column, a cast other than to `text` (which is how
+a `varchar` is compared) and a comparison with the same row give nothing, and a
+partition gives nothing because the plan does not name its table.
+
+It is a candidate. A plan does not know the table's other queries, how often it is
+written to, or which column is the more selective.
+
+`triggerOverhead` names the foreign key and its index when the host has asked the
+server which keys have none. A plan does not say.
 
 ### Settings
 
@@ -199,6 +230,7 @@ shared, so that one file gives the same findings in every implementation:
 | `hotspot` | `minShare` 0.25, `minMs` 1 |
 | `rowMisestimate` | `minFactor` 10, `minRows` 100 |
 | `sequentialScan` | `minRows` 10000, `minDiscardedShare` 0.9 |
+| `growingScan` | `minRows` 1000, `minDiscardedShare` 0.99 |
 | `tempFiles` | `minMegabytes` 1 |
 | `heapFetches` | `minFetches` 1000, `minShare` 0.1 |
 | `nestedLoopBlowup` | `minRepeats` 10000 |
@@ -206,7 +238,7 @@ shared, so that one file gives the same findings in every implementation:
 | `joinFilterDiscard` | `minRows` 10000 |
 | `ioBound` | `minBlocks` 1000, `minShare` 0.3 |
 | `memoizeIneffective` | `minLookups` 1000, `maxHitShare` 0.5 |
-| `planningDominates` | `minMs` 5 |
+| `planningDominates` | `minMs` 5, `minExecutionMs` 1 |
 | `triggerOverhead` | `minShare` 0.1 |
 | `jitOverhead` | `minShare` 0.2 |
 
@@ -241,6 +273,57 @@ only, because its sandbox lets it into that one folder.
 A tool that runs once stops at a mistake in the file. An app goes on with the defaults
 and says so, and does not write over the file unless told to. What an app writes holds
 only what was changed, so that a better default reaches everybody who never touched it.
+
+## Many queries
+
+The terminal tools take several plans or queries and compare two runs of them. What is
+worst, what counts as fixed and what the file looks like are the engine's to say.
+
+**Order.** Worst finding, then pages, then time; what failed comes last. Pages are
+those touched, cached or not, and temporary ones. They hardly change from run to run,
+which times do.
+
+**Comparison.** Queries match by name. A finding is the same one if it has the same
+rule and table, or kind of node where there is no table: its figures change with every
+run. A `hotspot` is left out throughout, as every plan has one.
+
+**The file.** `--json` writes this, and `--baseline` and plan arguments read it:
+
+```json
+{
+  "loblolly": 1,
+  "queries": [{
+    "name": "GetOrder", "query": "SELECT …", "error": null, "severity": "low",
+    "planningMs": 0.18, "executionMs": 0.74, "pages": 44, "pagesRead": 0, "rows": 1,
+    "calls": 1,
+    "findings": [{
+      "rule": "growingScan", "severity": "low", "title": "…", "detail": "…",
+      "recommendation": "…", "index": "CREATE INDEX ON tenants (name);",
+      "nodeId": 0, "node": "Seq Scan", "table": "tenants",
+      "numbers": { "share": 1, "selfMs": 0.73, "pages": 44, "planRows": 1 }
+    }],
+    "nested": []
+  }]
+}
+```
+
+`loblolly` is the format's version, and goes up when a reader would have to change.
+Severities are `note`, `low`, `moderate`, `high` and `critical`. A figure that is not
+known is `null`, or left out of `numbers`. `nested` holds statements that functions
+ran, in the same form, their figures added up over `calls` runs. With a baseline there
+is a `comparison` too, with `queries` (`pages`, `executionMs`, `fixed`, `added`),
+`onlyBefore` and `onlyAfter`. Numbers have at most four decimals, and control
+characters are escaped, since a terminal may be reading.
+
+**Parameters.** A query with `$1` is run as `PREPARE` and `EXPLAIN EXECUTE`, with
+`plan_cache_mode = force_custom_plan` so that the plan is the one for these values.
+Preparing it warms the catalog caches, so its planning time is that of a statement the
+session has seen before, and lower than a first run's.
+
+**Inside functions.** `EXPLAIN` does not look into a function. `auto_explain` does, and
+sends its plans as notices when `log_nested_statements` is on. It reports the
+statement being explained as well, whose text starts with `EXPLAIN (`: skip that one.
+It takes a superuser to load and slows the run, so it is only done when asked for.
 
 ## Metrics vocabulary
 

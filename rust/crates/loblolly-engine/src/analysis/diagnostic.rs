@@ -9,6 +9,31 @@ pub enum Severity {
 }
 
 impl Severity {
+    pub const ALL: [Self; 5] = [
+        Self::Info,
+        Self::Low,
+        Self::Moderate,
+        Self::High,
+        Self::Critical,
+    ];
+
+    /// The label in small letters, as a report in JSON and a command line spell it.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|severity| severity.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Info => "note",
+            Self::Low => "low",
+            Self::Moderate => "moderate",
+            Self::High => "high",
+            Self::Critical => "critical",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Info => "Note",
@@ -26,6 +51,7 @@ pub enum RuleId {
     Hotspot,
     RowMisestimate,
     SequentialScan,
+    GrowingScan,
     DiskSort,
     HashSpill,
     TempFiles,
@@ -45,10 +71,11 @@ pub enum RuleId {
 
 impl RuleId {
     /// In the order of the catalogue.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Hotspot,
         Self::RowMisestimate,
         Self::SequentialScan,
+        Self::GrowingScan,
         Self::DiskSort,
         Self::HashSpill,
         Self::TempFiles,
@@ -72,6 +99,7 @@ impl RuleId {
             Self::Hotspot => "hotspot",
             Self::RowMisestimate => "rowMisestimate",
             Self::SequentialScan => "sequentialScan",
+            Self::GrowingScan => "growingScan",
             Self::DiskSort => "diskSort",
             Self::HashSpill => "hashSpill",
             Self::TempFiles => "tempFiles",
@@ -105,6 +133,8 @@ pub struct Diagnostic {
     pub detail: String,
     /// What to do about it, if there is something to do.
     pub recommendation: Option<String>,
+    /// A statement that would make an index worth trying.
+    pub suggested_index: Option<String>,
     /// The node it is about. None when it is about the whole plan.
     pub node_id: Option<usize>,
     /// How much of the plan's work it is about, 0 to 1. Orders findings of equal
@@ -128,6 +158,7 @@ impl Diagnostic {
             title: title.into(),
             detail: detail.into(),
             recommendation: None,
+            suggested_index: None,
             node_id: None,
             share: 0.0,
             affected_node_ids: Vec::new(),
@@ -136,6 +167,11 @@ impl Diagnostic {
 
     pub(crate) fn advise(mut self, recommendation: impl Into<String>) -> Self {
         self.recommendation = Some(recommendation.into());
+        self
+    }
+
+    pub(crate) fn index(mut self, statement: Option<String>) -> Self {
+        self.suggested_index = statement;
         self
     }
 

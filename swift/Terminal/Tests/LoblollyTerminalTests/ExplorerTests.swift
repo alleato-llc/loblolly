@@ -132,7 +132,7 @@ private func press(_ keys: Key..., on explorer: inout Explorer) {
 
 @Suite struct TextReportTests {
     private func report(_ name: String, _ sections: [Invocation.Section], color: Bool = false) throws -> String {
-        TextReport(plan: try plan(name), width: 100, color: color).text(sections: sections)
+        TextReport(plan: try plan(name), style: TextStyle(width: 100, color: color)).text(sections: sections)
     }
 
     @Test func planTree() throws {

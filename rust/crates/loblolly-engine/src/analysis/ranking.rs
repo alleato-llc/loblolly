@@ -58,6 +58,8 @@ fn merge(mut group: Vec<Diagnostic>) -> Option<Diagnostic> {
         );
         worst.share = share.min(1.0);
         worst.affected_node_ids = found_on;
+        // It would name one partition, and the index belongs on the table.
+        worst.suggested_index = None;
     }
     Some(worst)
 }

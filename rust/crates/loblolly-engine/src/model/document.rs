@@ -1,3 +1,4 @@
+use super::foreign_key::ForeignKey;
 use super::json::{self, Object};
 use super::node::{BufferUsage, PlanNode};
 use crate::analysis::diagnostic::{RuleId, Severity};
@@ -8,6 +9,8 @@ use std::collections::{HashMap, HashSet};
 #[derive(Clone, Debug, PartialEq)]
 pub struct TriggerReport {
     pub name: String,
+    /// The constraint it checks, for one that belongs to a constraint.
+    pub constraint: Option<String>,
     pub relation: String,
     pub time: f64,
     pub calls: f64,
@@ -36,6 +39,10 @@ pub struct ExplainDocument {
     /// The exclusive times added up. Shares are of this and not of the clock,
     /// which parallel workers would take past 100%.
     pub total_work: f64,
+
+    /// Foreign keys nobody indexed, when the server was asked. The plan does not
+    /// say, and only shows the time that checking one takes.
+    pub unindexed_foreign_keys: Vec<ForeignKey>,
 
     /// Which rules to apply, and from where. Here and not an argument to
     /// `diagnose`, because a node's badge and the summary go by them too, and must
@@ -184,11 +191,25 @@ impl ExplainDocument {
 
     // --- Verdicts ---
 
+    /// Whether the statement found nothing. A write reports no rows of its own, so
+    /// for one it is what it was given.
+    fn returned_nothing(&self) -> bool {
+        let mut top = self.root();
+        if top.node_type == "ModifyTable" {
+            top = self.first_input(top).unwrap_or(top);
+        }
+        top.metrics.total_actual_rows == Some(0.0)
+    }
+
     /// Whether an estimation error is the planner's. A LIMIT can cut a node
-    /// short, never make it return more.
+    /// short, never make it return more. And where there is nothing to be found, a
+    /// planner that expected some was not wrong about the data: it cannot know that
+    /// a value is missing.
     pub(crate) fn estimate_error_is_genuine(&self, node: &PlanNode) -> bool {
         node.metrics.estimation_factor.is_some()
-            && (node.metrics.estimate_was_low || !self.truncated_by_limit.contains(&node.id))
+            && (node.metrics.estimate_was_low
+                || !(self.truncated_by_limit.contains(&node.id)
+                    || node.metrics.total_actual_rows == Some(0.0) && self.returned_nothing()))
     }
 
     /// How serious the node's estimation error is, or None when it is not worth

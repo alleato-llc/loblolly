@@ -2,6 +2,7 @@
 
 mod attribution;
 pub mod document;
+pub mod foreign_key;
 pub(crate) mod json;
 pub mod kind;
 pub mod node;

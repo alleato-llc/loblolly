@@ -17,6 +17,10 @@ public struct ExplainDocument: Sendable, Hashable {
     /// plan may not have one, in which case query linking is unavailable.
     public var queryText: String?
 
+    /// Foreign keys nobody indexed, when the server was asked. The plan does not
+    /// say, and only shows the time that checking one takes.
+    public var unindexedForeignKeys: [ForeignKey] = []
+
     /// Which rules to apply, and from where. Here and not an argument to the
     /// engine, because a node's badge and the summary go by them too, and must
     /// not say otherwise than the findings.
@@ -115,10 +119,18 @@ public struct ExplainDocument: Sendable, Hashable {
         // A LIMIT can only ever cut a node short, so an over-estimate beneath
         // one is the limit working. An under-estimate still means the planner
         // was wrong.
-        if !node.metrics.estimateWasLow, truncatedByLimit.contains(node.id) {
-            return false
-        }
-        return true
+        if node.metrics.estimateWasLow { return true }
+        if truncatedByLimit.contains(node.id) { return false }
+        // Where there is nothing to be found, a planner that expected some was not
+        // wrong about the data: it cannot know that a value is missing.
+        return !(node.metrics.totalActualRows == 0 && returnedNothing)
+    }
+
+    /// Whether the statement found nothing. A write reports no rows of its own, so
+    /// for one it is what it was given.
+    private var returnedNothing: Bool {
+        let top = root.nodeType == "ModifyTable" ? root.flowChildren.first ?? root : root
+        return top.metrics.totalActualRows == 0
     }
 
     /// A node's share of all the work the plan did, 0...1.

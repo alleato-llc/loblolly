@@ -8,11 +8,25 @@ changes live in that implementation's changelog, e.g. `swift/CHANGELOG.md`.
 
 ### Added
 
+- The rule `growingScan`, for a scan that is fast because its table is still small, and
+  the limit `minExecutionMs` for `planningDominates`, which spoke of queries that took
+  microseconds. Its plans in `fixtures/rules/` are captured anew.
+- Fewer false alarms from `rowMisestimate`: nothing on a query that rightly returned no
+  rows, or below a join or an `EXISTS` that stops early; and no advice to `ANALYZE` for
+  a function's rows.
+- `docs/ARCHITECTURE.md`: the JSON report, how runs are ranked and compared, and
+  suggested indexes. `scripts/parity.py` covers all of it.
+- `scripts/dependency_age.py` and a CI job: no dependency younger than a week. The lock
+  files had 37, and those have gone back a version or so.
+- `swift/Terminal/Package.resolved` is committed.
+- A workflow that builds the terminal tools for a tag, with checksums, into a draft
+  release.
+
 - `rust/`, a second implementation: the terminal tool and a window. See
   `rust/CHANGELOG.md`.
 - `scripts/parity.py`: runs both implementations on the fixtures, on thousands of
   altered copies of them, and on the sample queries, and compares the reports.
-- `fixtures/rules/`: for each of the eighteen rules, a plan captured with its problem
+- `fixtures/rules/`: for each rule, a plan captured with its problem
   and one captured after the remedy. Both implementations test that the rule fires
   on the first and not on the second, and `scripts/parity.py` compares their reports
   on all of them. Seven rules had only been tried on hand-written plans.

@@ -135,7 +135,8 @@ extension PlanNode {
         return String(subplanName.dropFirst(4))
     }
 
-    fileprivate func mentions(_ text: String) -> Bool {
+    /// Whether any of the node's expressions contain `text`.
+    func mentions(_ text: String) -> Bool {
         raw.contains { $0.key != "Subplan Name" && $0.value.displayString.contains(text) }
     }
 }

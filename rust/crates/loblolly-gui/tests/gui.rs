@@ -383,6 +383,13 @@ fn a_connection_is_checked_kept_and_kept_without_its_password() {
 
     session.send(Message::ConnectionEdit(Field::Port, "5433".into()));
     session.send(Message::ConnectionEdit(Field::Host, "db.example".into()));
+    session.send(Message::ConnectionEdit(Field::Role, "api".into()));
+    session.send(Message::ConnectionEdit(Field::Session, "nonsense".into()));
+    assert!(session.app.connection.settings().is_err());
+    session.send(Message::ConnectionEdit(
+        Field::Session,
+        "app.tenant=7, a.b=c=d,".into(),
+    ));
     session.app.connection.password.clear();
     session.app.connection.password.push_str("hunter2");
     session.send(Message::CloseConnection);
@@ -393,6 +400,11 @@ fn a_connection_is_checked_kept_and_kept_without_its_password() {
     let again = Session::remembering(None, &saved);
     assert_eq!(again.app.connection.target(), "db.example:5433/loblolly");
     assert!(again.app.connection.password.is_empty());
+    let settings = again.app.connection.settings().unwrap();
+    assert_eq!(settings.role.as_deref(), Some("api"));
+    let expected = [("app.tenant", "7"), ("a.b", "c=d")];
+    let expected = expected.map(|(name, value)| (name.to_string(), value.to_string()));
+    assert_eq!(settings.session_settings, expected);
     assert_eq!(again.app.palette().name, "Nord");
     std::fs::remove_dir_all(directory).unwrap();
 }

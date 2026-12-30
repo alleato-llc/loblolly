@@ -256,7 +256,7 @@ working from good information, what spilled to disk, and the highest-value
 changes to make. The Findings tab lists every rule that fired, ranked worst
 first, each with what was measured and what to do about it.
 
-Eighteen rules exist, ranked `info` through `critical`; the catalogue with its
+Nineteen rules exist, ranked `info` through `critical`; the catalogue with its
 thresholds lives in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) rather
 than here, because a second implementation has to match it. They stay quiet on
 small numbers by design — a healthy plan should produce an empty list, not a
@@ -343,7 +343,34 @@ If `~/.config` is a link to somewhere else, the sandbox may not let the app foll
 
 `--only plan,stages` prints some sections, `--estimate` plans without running,
 and `--help` has the rest. Connections come from options, a URL, or the usual
-`PGHOST`, `PGPASSWORD` and so on; `~/.pgpass` and Unix sockets are not read.
+`PGHOST`, `PGPASSWORD` and so on, with `~/.pgpass` for the password. A host that
+starts with a slash is the directory of a Unix socket.
+
+### Many queries, and CI
+
+```bash
+loblolly -d mydb -f queries/ --params values.json       # a summary, the worst first
+loblolly -d mydb -f queries/ --params values.json --json > before.json
+loblolly -d mydb -f queries/ --params values.json --baseline before.json --fail-on moderate
+loblolly -d mydb --foreign-keys                         # foreign keys with no index
+```
+
+`-f` takes files, several of them, or directories, with any number of statements in
+each. In files written for sqlc the queries go by their names, and `@name`,
+`sqlc.arg(name)` and the like work. Values are given with `--param 1=42` and
+`--param status=open`, or in a file: `{"tenant": 7, "GetOrder": {"1": 42}}`.
+
+`--role api --set app.tenant=7` runs a query as an application with row-level security
+would, and `--nested` reports on the statements inside functions, for which the user
+who connects has to be a superuser.
+
+It ends with 0, or 1 if something failed, 2 for a mistake in the command line, and 3 if
+`--fail-on` found something. The JSON is described in
+[`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md#many-queries).
+
+These are the terminal tool's only. The app has the role and the session settings, in
+its connection's settings, and shows the suggested indexes. Its sandbox keeps it from
+`~/.pgpass` and, most likely, from Unix sockets.
 
 The explorer has four views:
 

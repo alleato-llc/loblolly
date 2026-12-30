@@ -84,6 +84,7 @@ pub fn parse(text: &str, query: Option<&str>) -> Result<ExplainDocument, ParseEr
             .or_else(|| json::get_text(&object, QUERY_TEXT)),
         truncated_by_limit: HashSet::new(),
         processes_by_node: HashMap::new(),
+        unindexed_foreign_keys: Vec::new(),
         rules: RuleSettings::default(),
     };
     let mut truncated = HashSet::new();
@@ -146,6 +147,7 @@ fn triggers(object: &Object) -> Vec<TriggerReport> {
         .filter_map(Value::as_object)
         .map(|fields| TriggerReport {
             name: json::get_text(fields, "Trigger Name").unwrap_or_else(|| "trigger".into()),
+            constraint: json::get_text(fields, "Constraint Name"),
             relation: json::get_text(fields, "Relation").unwrap_or_default(),
             time: json::get_number(fields, "Time").unwrap_or(0.0),
             calls: json::get_number(fields, "Calls").unwrap_or(0.0),
@@ -303,10 +305,12 @@ fn mark_truncated(
     let reaches_children =
         (below_limit || node.kind == NodeKind::Limit) && !node.kind.is_blocking();
     for child in document.children(node).filter(|c| !c.is_init_plan()) {
-        mark_truncated(document, child, reaches_children, truncated);
+        let stops_early = reaches_children || stops_early(document, node, child);
+        mark_truncated(document, child, stops_early, truncated);
     }
     // An InitPlan is not fed through the node it is printed under. A scalar one
-    // runs to its end. A CTE is pulled by the scans that read it, so it stops
+    // runs to its end, and one for an EXISTS stops at its first row: that is the one
+    // that has no columns. A CTE is pulled by the scans that read it, so it stops
     // early only if every one of them does.
     for plan in document.children(node).filter(|c| c.is_init_plan()) {
         let mut readers = plan
@@ -318,9 +322,35 @@ fn mark_truncated(
                 })
             })
             .peekable();
-        let stops_early =
-            readers.peek().is_some() && readers.all(|reader| truncated.contains(&reader.id));
+        let is_exists = plan.defined_cte_name().is_none()
+            && json::get_number(&plan.raw, "Plan Width") == Some(0.0);
+        let stops_early = is_exists
+            || readers.peek().is_some() && readers.all(|reader| truncated.contains(&reader.id));
         mark_truncated(document, plan, stops_early, truncated);
+    }
+}
+
+/// Whether a node leaves off reading a child once it has what it needs, with no
+/// `LIMIT` in the query to say so.
+fn stops_early(document: &ExplainDocument, node: &PlanNode, child: &PlanNode) -> bool {
+    match node.kind {
+        // Once either side has run out, nothing in the other can match.
+        NodeKind::MergeJoin => true,
+        // One match answers the question.
+        NodeKind::NestedLoop => {
+            document
+                .inner_child(node)
+                .is_some_and(|it| it.id == child.id)
+                && (matches!(node.join_type.as_deref(), Some("Semi" | "Anti"))
+                    || json::get_text(&node.raw, "Inner Unique").as_deref() == Some("true"))
+        }
+        _ => {
+            child.parent_relationship.as_deref() == Some("SubPlan")
+                && child
+                    .subplan_name
+                    .as_ref()
+                    .is_some_and(|name| node.mentions(&format!("EXISTS({name})")))
+        }
     }
 }
 

@@ -23,6 +23,14 @@ public enum Severity: Int, Comparable, Sendable, CaseIterable, Codable {
         }
     }
 
+    /// The label in small letters, as a report in JSON and a command line spell it.
+    public var name: String { label.lowercased() }
+
+    public init?(name: String) {
+        guard let severity = Self.allCases.first(where: { $0.name == name }) else { return nil }
+        self = severity
+    }
+
     public var symbolName: String {
         switch self {
         case .info:     return "info.circle.fill"
@@ -40,6 +48,7 @@ public enum RuleID: String, Sendable, Codable, CaseIterable {
     case hotspot
     case rowMisestimate
     case sequentialScan
+    case growingScan
     case diskSort
     case hashSpill
     case tempFiles
@@ -67,6 +76,8 @@ public struct Diagnostic: Identifiable, Sendable, Hashable {
     public let detail: String
     /// What to do about it. `nil` when the finding is purely descriptive.
     public let recommendation: String?
+    /// A `CREATE INDEX` worth trying, ready to copy.
+    public var suggestedIndex: String?
     /// The node this is about, if it is about one node.
     public let nodeID: Int?
     /// A single headline number, shown as a badge (`60x`, `68%`, `12 MB`).

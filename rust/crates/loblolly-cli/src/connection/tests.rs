@@ -61,8 +61,22 @@ fn urls() {
     assert_eq!(target("postgres://u@h/"), "h:5432/u");
     assert_eq!(target("postgres://u@[::1]:6000/d"), "::1:6000/d");
     assert_eq!(target("postgres:///d"), "localhost:5432/d");
+    assert_eq!(target("postgres:///d?host=/tmp"), "/tmp:5432/d");
+    assert_eq!(target("postgres://%2Ftmp/d"), "/tmp:5432/d");
     // Not a URL, so a name.
     assert_eq!(target("shop"), "localhost:5432/shop");
+}
+
+#[test]
+fn the_session() {
+    let arguments = ["--role", "api", "--set", "app.tenant=7", "--set", "a.b=c=d"];
+    for with in [&arguments[..], &[&arguments[..], &["--test-db"]].concat()] {
+        let settings = connect(with, &[("USER", "me")]).unwrap();
+        assert_eq!(settings.role.as_deref(), Some("api"));
+        let expected = [("app.tenant", "7"), ("a.b", "c=d")];
+        let expected = expected.map(|(name, value)| (name.into(), value.into()));
+        assert_eq!(settings.session_settings, expected);
+    }
 }
 
 #[test]
@@ -71,7 +85,8 @@ fn mistakes() {
         ["-p", "99999"],
         ["-p", "0"],
         ["-p", "x"],
-        ["-h", "/tmp"],
+        ["--set", "novalue"],
+        ["--set", "=x"],
         ["-d", "postgres://h/d?sslmode=maybe"],
         ["-d", "postgres://h/%zz"],
         ["-d", "postgres://[::1/d"],

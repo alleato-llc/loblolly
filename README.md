@@ -35,7 +35,8 @@ docs/        material every implementation has to agree on
 site/        the landing page — an Astro site, like the siblings'
 swift/       the Swift implementation
 rust/        the Rust implementation
-scripts/     parity.py, which checks that the two agree
+scripts/     parity.py, which checks that the two agree, and dependency_age.py,
+             which keeps out dependencies published in the last week
 ```
 
 `docker/`, `fixtures/` and `themes/` sit at the root rather than inside an
@@ -60,6 +61,16 @@ cd docker && docker compose up -d     # seeds in about a minute
 ## Getting started
 
 See [`swift/README.md`](swift/README.md) or [`rust/README.md`](rust/README.md).
+
+Pushing a tag like `v0.1.0` builds the terminal tools for macOS and Linux and puts them
+in a draft release with a `SHA256SUMS`. To check a download:
+
+```bash
+shasum -a 256 --check --ignore-missing SHA256SUMS
+```
+
+They are not signed, so macOS stops one downloaded with a browser until
+`xattr -d com.apple.quarantine loblolly`. The Linux ones need OpenSSL 3.
 
 ## Conventions
 

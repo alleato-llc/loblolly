@@ -4,6 +4,16 @@
 
 ### Added
 
+- **Many queries at once.** `loblolly` takes several plans, SQL files, directories and
+  sqlc's query files, and prints a summary with the worst first. `--json` for other
+  programs, `--fail-on` for CI, `--baseline` to compare with an earlier run.
+- **Queries as an application runs them**: `--param` and `--params` for `$1` and `@name`,
+  `--role` and `--set` for row-level security, `--nested` for statements inside
+  functions.
+- Findings come with a `CREATE INDEX` where one would help, and `--foreign-keys` lists
+  the foreign keys that have none.
+- Unix sockets and `~/.pgpass`.
+- The window has the last two as well, and a role and settings in its connection form.
 - `loblolly`, the command-line report: a saved plan or a live query as a summary,
   pipeline times, plan tree, stages and findings. The report is identical to the
   Swift tool's.

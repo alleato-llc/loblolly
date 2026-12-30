@@ -1,7 +1,6 @@
 import Foundation
 import Logging
 import NIOCore
-import NIOSSL
 import PostgresNIO
 import LoblollyEngine
 
@@ -128,29 +127,25 @@ public actor ConsoleSession {
     }
 
     private func open(settings: ConnectionSettings, password: String?) async throws {
-        let tls: PostgresConnection.Configuration.TLS
-        switch settings.tlsMode {
-        case .disable: tls = .disable
-        case .prefer:  tls = .prefer(try NIOSSLContext(configuration: .clientDefault))
-        case .require: tls = .require(try NIOSSLContext(configuration: .clientDefault))
-        }
-
         let opened = try await PostgresConnection.connect(
             on: MultiThreadedEventLoopGroup.singleton.next(),
-            configuration: .init(
-                host: settings.host,
-                port: settings.port,
-                username: settings.username,
-                password: password,
-                database: settings.database,
-                tls: tls),
+            configuration: settings.configuration(password: password),
             id: 2,
             logger: logger)
+        let reader = PostgresReader(connection: opened, logger: logger)
 
         let path = settings.searchPath.trimmingCharacters(in: .whitespaces)
         if !path.isEmpty {
-            try? await PostgresReader(connection: opened, logger: logger)
-                .run("SET search_path = \(path)")
+            try? await reader.run("SET search_path = \(path)")
+        }
+        do {
+            try await reader.apply(settings.sessionSettings ?? [], isLocal: false)
+            // Not skipped when it fails: what is typed next would run with rights
+            // that it was meant not to have.
+            try await reader.assumeRole(settings, isLocal: false)
+        } catch {
+            try? await opened.close()
+            throw error
         }
 
         connection = opened

@@ -21,10 +21,33 @@ them behind its "Rules…" button, in the same file.
 
 `--only plan,stages` prints some sections, `--estimate` plans without running,
 and `--help` has the rest. Connections come from options, a URL, or the usual
-`PGHOST`, `PGPASSWORD` and so on; `~/.pgpass` and Unix sockets are not read.
+`PGHOST`, `PGPASSWORD` and so on, with `~/.pgpass` for the password. A host that
+starts with a slash is the directory of a Unix socket.
 
 A query is run to be measured, inside a transaction that is never committed. That
 undoes its changes to tables, not to sequences.
+
+### Many queries, and CI
+
+```bash
+loblolly -d mydb -f queries/ --params values.json       # a summary, the worst first
+loblolly -d mydb -f queries/ --params values.json --json > before.json
+loblolly -d mydb -f queries/ --params values.json --baseline before.json --fail-on moderate
+loblolly -d mydb --foreign-keys                         # foreign keys with no index
+```
+
+`-f` takes files, several of them, or directories, with any number of statements in
+each. In files written for sqlc the queries go by their names, and `@name`,
+`sqlc.arg(name)` and the like work. Values are given with `--param 1=42` and
+`--param status=open`, or in a file: `{"tenant": 7, "GetOrder": {"1": 42}}`.
+
+`--role api --set app.tenant=7` runs a query as an application with row-level security
+would, and `--nested` reports on the statements inside functions, for which the user
+who connects has to be a superuser.
+
+It ends with 0, or 1 if something failed, 2 for a mistake in the command line, and 3 if
+`--fail-on` found something. The JSON is described in
+[`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md#many-queries).
 
 ## Status
 
@@ -32,8 +55,9 @@ The report and the explorer do what the Swift tool's do, and show the same.
 
 The window has the Swift app's query, breakdown, graph and analysis. It does not
 have its result rows, console, glossary, introduction or menu of `EXPLAIN`
-options, and it keeps no password: one has to be given again each time. It has
-been run on macOS only.
+options, and it keeps no password: it has to be in `~/.pgpass` or given again each
+time. Several queries at once, parameters, comparisons, `--nested` and the list of
+foreign keys are the terminal tool's only. It has been run on macOS only.
 
 ## Explorer
 

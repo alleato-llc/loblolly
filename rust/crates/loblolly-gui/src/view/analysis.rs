@@ -228,6 +228,13 @@ impl<'a> Sheet<'a, '_> {
             if let Some(advice) = &finding.recommendation {
                 words = words.push(text(advice.as_str()).size(12).color(self.primary()));
             }
+            if let Some(index) = &finding.suggested_index {
+                words = words.push(
+                    text(index.as_str())
+                        .size(12)
+                        .color(color(self.palette.accent)),
+                );
+            }
         }
         let is_about_selected = self
             .app

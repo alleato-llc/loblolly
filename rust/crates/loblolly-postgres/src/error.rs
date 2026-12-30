@@ -7,9 +7,10 @@ use std::fmt;
 pub enum Error {
     EmptyStatement,
     NoResult,
-    /// The statement has placeholders like `$1`, and there is nothing to put in
-    /// them.
+    /// The statement has this many placeholders like `$1`, and was given another
+    /// number of values.
     Parameters(usize),
+    AutoExplain,
     Tls(String),
     /// The server answered, and refused.
     Server {
@@ -29,6 +30,11 @@ impl fmt::Display for Error {
                 f,
                 "The query has {count} parameter(s), such as $1. Put values in their place to \
                  explain it."
+            ),
+            Self::AutoExplain => write!(
+                f,
+                "Plans inside functions come from auto_explain, which only a superuser may set up. \
+                 Connect as one, and use --role to run the query as somebody else."
             ),
             Self::Tls(message) => write!(f, "TLS could not be set up: {message}"),
             Self::Server { message, .. } | Self::Connection(message) => write!(f, "{message}"),

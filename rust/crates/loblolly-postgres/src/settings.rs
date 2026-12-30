@@ -10,6 +10,7 @@ pub enum TlsMode {
 /// Everything needed to reach a server.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConnectionSettings {
+    /// A name, an address, or the directory a Unix socket is in.
     pub host: String,
     pub port: u16,
     pub database: String,
@@ -21,6 +22,11 @@ pub struct ConnectionSettings {
     /// None leaves the server's own. Put into SQL as it is, so it is not for
     /// text from outside.
     pub search_path: Option<&'static str>,
+    /// Set for the transaction before the statement runs, as an application does
+    /// that has policies on its rows.
+    pub session_settings: Vec<(String, String)>,
+    /// The role to run the statement as. None stays the user who connected.
+    pub role: Option<String>,
 }
 
 /// The password in `docker/docker-compose.yml`, for that throwaway container.
@@ -38,7 +44,14 @@ impl ConnectionSettings {
             tls_mode: TlsMode::Disable,
             statement_timeout_seconds: 60,
             search_path: Some("shop, public"),
+            session_settings: Vec::new(),
+            role: None,
         }
+    }
+
+    /// Whether the host is a directory with a Unix socket in it.
+    pub fn is_socket(&self) -> bool {
+        self.host.starts_with('/')
     }
 
     pub fn display_target(&self) -> String {

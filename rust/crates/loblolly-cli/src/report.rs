@@ -9,19 +9,25 @@ use loblolly_engine::{PlanStage, Severity};
 /// first and the parts that do not left out.
 pub struct Report<'a> {
     pub plan: &'a Plan,
+    pub style: Style,
+}
+
+/// How text is laid out and colored.
+#[derive(Clone, Copy)]
+pub struct Style {
     pub width: usize,
     pub color: bool,
 }
 
 /// How a piece of text is colored, as the terminal's code for it.
 #[derive(Clone, Copy)]
-struct Ink(&'static str);
+pub struct Ink(&'static str);
 
-const PLAIN: Ink = Ink("");
-const HEADING: Ink = Ink("1");
-const FAINT: Ink = Ink("2");
-const GOOD: Ink = Ink("32");
-const MILD: Ink = Ink("36");
+pub const PLAIN: Ink = Ink("");
+pub const HEADING: Ink = Ink("1");
+pub const FAINT: Ink = Ink("2");
+pub const GOOD: Ink = Ink("32");
+pub const MILD: Ink = Ink("36");
 
 impl From<Severity> for Ink {
     fn from(severity: Severity) -> Self {
@@ -171,20 +177,36 @@ impl Report<'_> {
             if let Some(advice) = &finding.recommendation {
                 lines.extend(self.wrapped(&format!("Try: {advice}"), GOOD, 2));
             }
+            if let Some(index) = &finding.suggested_index {
+                // On a line of its own however long, to be copied.
+                lines.push(self.ink(&format!("  Index: {index}"), GOOD));
+            }
         }
         lines
     }
 
-    // --- Text ---
-
     fn wrapped(&self, text: &str, ink: Ink, indent: usize) -> Vec<String> {
+        self.style.wrapped(text, ink, indent)
+    }
+
+    fn ink(&self, text: &str, ink: Ink) -> String {
+        self.style.ink(text, ink)
+    }
+}
+
+impl Style {
+    pub fn wrapped(&self, text: &str, ink: Ink, indent: usize) -> Vec<String> {
         wrap(text, self.width.saturating_sub(indent).max(20))
             .iter()
             .map(|line| " ".repeat(indent) + &self.ink(line, ink))
             .collect()
     }
 
-    fn ink(&self, text: &str, Ink(code): Ink) -> String {
+    pub fn clean(&self, text: &str) -> String {
+        clean(text)
+    }
+
+    pub fn ink(&self, text: &str, Ink(code): Ink) -> String {
         let text = clean(text);
         if self.color && !code.is_empty() {
             format!("\u{1b}[{code}m{text}\u{1b}[0m")

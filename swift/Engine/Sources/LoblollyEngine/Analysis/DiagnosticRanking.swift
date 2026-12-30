@@ -46,6 +46,8 @@ extension DiagnosticEngine {
                 detail: worst.detail + " The same was found on \(group.count) partitions of "
                     + "this table; the figures are for the worst of them.",
                 recommendation: worst.recommendation,
+                // It would name one partition, and the index belongs on the table.
+                suggestedIndex: nil,
                 nodeID: worst.nodeID,
                 metric: worst.metric)
             merged.share = min(1, group.reduce(0) { $0 + $1.share })

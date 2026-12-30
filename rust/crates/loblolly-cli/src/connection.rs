@@ -9,9 +9,18 @@ pub fn settings(
     args: &Args,
     environment: impl Fn(&str) -> Option<String>,
 ) -> Result<ConnectionSettings, String> {
+    let session_settings = args.settings.iter().map(|setting| {
+        let (name, value) = setting.split_once('=')?;
+        (!name.is_empty()).then(|| (name.to_string(), value.to_string()))
+    });
+    let session_settings = session_settings
+        .collect::<Option<Vec<_>>>()
+        .ok_or("--set needs a name and a value, as in --set app.tenant=7.")?;
     if args.test_db {
         return Ok(ConnectionSettings {
             statement_timeout_seconds: args.timeout,
+            session_settings,
+            role: args.role.clone(),
             ..ConnectionSettings::test_database()
         });
     }
@@ -33,9 +42,6 @@ pub fn settings(
         .or(url.host)
         .or_else(|| environment("PGHOST"))
         .unwrap_or_else(|| "localhost".into());
-    if host.starts_with('/') {
-        return Err("Unix sockets are not supported. Give a host name with -h.".into());
-    }
     let port = args
         .port
         .clone()
@@ -66,6 +72,8 @@ pub fn settings(
         tls_mode: tls_mode(url.ssl_mode.or_else(|| environment("PGSSLMODE")).as_deref())?,
         statement_timeout_seconds: args.timeout,
         search_path: None,
+        session_settings,
+        role: args.role.clone(),
     })
 }
 
@@ -127,6 +135,10 @@ impl Url {
         for (name, value) in query.split('&').filter_map(|pair| pair.split_once('=')) {
             if name == "sslmode" {
                 url.ssl_mode = some(value)?;
+            }
+            // How a URL names a socket, which has slashes of its own.
+            if name == "host" {
+                url.host = some(value)?;
             }
         }
         Some(url)

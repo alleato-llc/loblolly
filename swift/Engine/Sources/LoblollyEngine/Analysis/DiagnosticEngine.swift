@@ -72,7 +72,8 @@ public enum DiagnosticEngine {
 
         if let planning = document.planningTime,
            let execution = document.executionTime,
-           planning > execution, planning > document.rules[.planningTime] {
+           planning > execution, planning > document.rules[.planningTime],
+           execution >= document.rules[.planningExecution] {
             findings.append(Diagnostic(
                 rule: .planningDominates,
                 severity: .moderate,
@@ -99,18 +100,27 @@ public enum DiagnosticEngine {
             let triggerTime = document.triggers.reduce(0) { $0 + $1.time }
             let share = triggerTime / execution
             if share >= document.rules[.triggerShare] {
-                let worst = document.triggers.max { $0.time < $1.time }
+                let worst = document.triggers.first { trigger in
+                    document.triggers.allSatisfy { $0.time <= trigger.time }
+                }
+                let unindexed = document.unindexedForeignKeys.first {
+                    $0.name == worst?.constraint
+                }
                 findings.append(Diagnostic(
                     rule: .triggerOverhead,
                     severity: share >= 0.4 ? .moderate : .low,
                     title: "Triggers account for \(Fmt.percent(share)) of runtime",
                     detail: """
                         \(Fmt.duration(triggerTime)) across \(document.triggers.count) \
-                        trigger(s). Slowest: \(worst?.name ?? "unknown") at \
+                        trigger(s). Slowest: \(worst?.constraint ?? worst?.name ?? "unknown") at \
                         \(Fmt.duration(worst?.time)).
                         """,
-                    recommendation: "Trigger time is invisible in the plan tree. Check "
-                        + "foreign keys without indexes on the referencing side.",
+                    recommendation: "Trigger time is invisible in the plan tree. "
+                        + (unindexed.map { key in
+                            "Foreign key \(key.name) has no index on \(key.table), so that "
+                                + "table is read in full for every row the key is checked for."
+                        } ?? "Check foreign keys without indexes on the referencing side."),
+                    suggestedIndex: unindexed?.index,
                     nodeID: nil,
                     metric: Fmt.duration(triggerTime),
                     share: min(share, 1)))

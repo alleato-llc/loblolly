@@ -35,6 +35,11 @@ struct ConnectionSettingsView: View {
                         .foregroundStyle(theme.textTertiary)
 
                     TextField("search_path", text: $model.settings.searchPath)
+                    TextField("Run as role", text: $model.settings.roleEntry)
+                    TextField(
+                        "Settings", value: $model.settings.sessionSettingsEntry,
+                        format: SessionSettingsFormat(),
+                        prompt: Text("app.tenant=7, app.user=3"))
                     TextField(
                         "Statement timeout (s)",
                         value: $model.settings.statementTimeoutSeconds,

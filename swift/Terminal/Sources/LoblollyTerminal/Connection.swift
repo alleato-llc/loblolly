@@ -5,7 +5,7 @@ import LoblollyPostgres
 /// URL, then the environment, then the defaults.
 struct Connection {
     let settings: ConnectionSettings
-    let password: String?
+    var password: String?
 
     init(
         options: Invocation.ConnectionOptions,
@@ -14,6 +14,14 @@ struct Connection {
     ) throws {
         var settings = ConnectionSettings()
         settings.statementTimeoutSeconds = timeoutSeconds
+        settings.role = options.role
+        settings.sessionSettings = try options.settings.map { text in
+            guard let equals = text.firstIndex(of: "="), equals > text.startIndex else {
+                throw UsageError("--set needs a name and a value, as in --set app.tenant=7.")
+            }
+            return SessionSetting(
+                name: String(text[..<equals]), value: String(text[text.index(after: equals)...]))
+        }
 
         if options.useTestDatabase {
             self.settings = settings
@@ -36,11 +44,9 @@ struct Connection {
         }
         func nonEmpty(_ text: String?) -> String? { text?.isEmpty == false ? text : nil }
 
-        settings.host = options.host ?? nonEmpty(url?.host) ?? nonEmpty(environment["PGHOST"])
+        settings.host = options.host ?? nonEmpty(parameter("host"))
+            ?? nonEmpty(url?.host) ?? nonEmpty(environment["PGHOST"])
             ?? "localhost"
-        guard !settings.host.hasPrefix("/") else {
-            throw UsageError("Unix sockets are not supported. Give a host name with -h.")
-        }
 
         let port = options.port ?? url?.port.map(String.init) ?? nonEmpty(environment["PGPORT"])
             ?? "5432"

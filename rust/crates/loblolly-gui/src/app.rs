@@ -10,7 +10,7 @@ use loblolly_engine::archive::{archive, suggested_filename};
 use loblolly_engine::palette::Palette;
 use loblolly_engine::sql::may_change_data;
 use loblolly_engine::{parse, Plan, PlanLayout, RuleId, RuleLimit, RuleSettings, ServerStatistics};
-use loblolly_postgres::{ConnectionSettings, TlsMode};
+use loblolly_postgres::{saved_password, ConnectionSettings, Request, TlsMode};
 use rime::widgets::graph;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -84,6 +84,18 @@ impl Loaded {
             json: self.json.clone(),
             was_rolled_back: self.was_rolled_back,
         }
+    }
+
+    /// The same plan with the foreign keys nobody indexed, which it does not say
+    /// itself. Without them the finding about triggers is still good.
+    fn with_foreign_keys(mut self, settings: &ConnectionSettings) -> Self {
+        if !self.plan.document.triggers.is_empty() {
+            let keys = loblolly_postgres::unindexed_foreign_keys(settings).unwrap_or_default();
+            self.plan.document.unindexed_foreign_keys = keys;
+            let rules = self.plan.document.rules.clone();
+            self = self.with_rules(&rules);
+        }
+        self
     }
 
     fn query(&self) -> &str {
@@ -209,6 +221,25 @@ pub enum Job {
     Remember(PathBuf, String),
 }
 
+/// Explains, with the password from the file `psql` keeps them in where the form has
+/// none. The message says so when that file is there and could not be used.
+fn explain(request: &Request, settings: &mut ConnectionSettings) -> Result<String, String> {
+    let mut problem = None;
+    if settings.password.is_none() {
+        match saved_password(settings, |name| std::env::var(name).ok()) {
+            Ok(password) => settings.password = password,
+            Err(error) => problem = Some(error),
+        }
+    }
+    let result = loblolly_postgres::explain(request, settings);
+    result
+        .map(|explained| explained.json)
+        .map_err(|error| match problem {
+            Some(problem) => format!("{error} {problem}"),
+            None => error.to_string(),
+        })
+}
+
 impl Job {
     pub fn run(self) -> Option<Message> {
         Some(match self {
@@ -216,16 +247,16 @@ impl Job {
                 run,
                 sql,
                 analyze,
-                settings,
+                mut settings,
             } => {
-                let result = loblolly_postgres::explain(&sql, analyze, &settings)
-                    .map_err(|error| error.to_string())
-                    .and_then(|json| Loaded::new(json, Some(&sql), analyze));
+                let result = explain(&Request::new(&sql, analyze), &mut settings)
+                    .and_then(|json| Loaded::new(json, Some(&sql), analyze))
+                    .map(|loaded| loaded.with_foreign_keys(&settings));
                 Message::Explained(run, result.map(Arc::new))
             }
             Self::TestConnection(settings) => {
-                let result = loblolly_postgres::explain("SELECT 1", false, &settings);
-                let result = result.map(|_| ()).map_err(|error| error.to_string());
+                let request = Request::new("SELECT 1", false);
+                let result = explain(&request, &mut settings.clone()).map(|_| ());
                 Message::ConnectionTested(settings, result)
             }
             Self::Read(path) => {

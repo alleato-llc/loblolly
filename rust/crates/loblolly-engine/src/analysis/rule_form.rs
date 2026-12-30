@@ -11,6 +11,7 @@ impl RuleId {
             Self::Hotspot => "One node does much of the work",
             Self::RowMisestimate => "The row estimate is far off",
             Self::SequentialScan => "A sequential scan throws away most of what it reads",
+            Self::GrowingScan => "A scan of a small table that will slow down as it grows",
             Self::DiskSort => "A sort spills to disk",
             Self::HashSpill => "A hash spills to disk",
             Self::TempFiles => "A node writes temporary files",
@@ -39,6 +40,8 @@ impl RuleLimit {
             Self::MisestimateRows => "Rows, at least",
             Self::SeqScanRows => "Rows read, at least",
             Self::SeqScanDiscarded => "Share thrown away, at least",
+            Self::GrowingScanRows => "Rows read in one run, at least",
+            Self::GrowingScanDiscarded => "Share thrown away, at least",
             Self::TempMegabytes => "Written, at least",
             Self::HeapFetches => "Visits, at least",
             Self::HeapFetchShare => "Visits as a share of rows, at least",
@@ -51,6 +54,7 @@ impl RuleLimit {
             Self::MemoizeLookups => "Lookups, at least",
             Self::MemoizeHitRatio => "Share answered from the cache, below",
             Self::PlanningTime => "Planning time, more than",
+            Self::PlanningExecution => "Execution time, at least",
             Self::TriggerShare => "Share of the run, at least",
             Self::JitShare => "Share of the run, at least",
         }
@@ -60,7 +64,7 @@ impl RuleLimit {
     pub fn unit(self) -> &'static str {
         match self {
             _ if self.is_share() => "%",
-            Self::HotspotTime | Self::PlanningTime => "ms",
+            Self::HotspotTime | Self::PlanningTime | Self::PlanningExecution => "ms",
             Self::TempMegabytes => "MB",
             _ => "",
         }

@@ -84,6 +84,7 @@ public enum ExplainParser {
                 guard let fields = entry.objectValue else { return nil }
                 return TriggerReport(
                     name: fields["Trigger Name"]?.stringValue ?? "trigger",
+                    constraint: fields["Constraint Name"]?.stringValue,
                     relation: fields["Relation"]?.stringValue ?? "",
                     time: fields["Time"]?.doubleValue ?? 0,
                     calls: fields["Calls"]?.doubleValue ?? 0)
@@ -130,18 +131,42 @@ public enum ExplainParser {
         let childrenAreTruncated =
             (isBelowLimit || node.kind == .limit) && !node.kind.isBlocking
         for child in node.children where !child.isInitPlan {
-            markTruncatedByLimit(child, isBelowLimit: childrenAreTruncated, into: &truncated)
+            markTruncatedByLimit(
+                child, isBelowLimit: childrenAreTruncated || stopsEarly(child, under: node),
+                into: &truncated)
         }
         // An InitPlan is not fed through the node it is printed under. A scalar
-        // one runs to its own end whatever is above. A CTE is pulled by the
-        // scans that read it, so it stops early only if every one of them does.
+        // one runs to its own end whatever is above, and one for an EXISTS stops
+        // at its first row: that is the one that has no columns. A CTE is pulled
+        // by the scans that read it, so it stops early only if every one of them
+        // does.
         for plan in node.children where plan.isInitPlan {
             let readers = plan.definedCTEName.map { name in
                 node.flattened.filter { $0.kind == .cteScan && $0.cteName == name }
             } ?? []
-            let stopsEarly = !readers.isEmpty
-                && readers.allSatisfy { truncated.contains($0.id) }
+            let isExists = plan.definedCTEName == nil && plan.raw["Plan Width"]?.doubleValue == 0
+            let stopsEarly = isExists
+                || !readers.isEmpty && readers.allSatisfy { truncated.contains($0.id) }
             markTruncatedByLimit(plan, isBelowLimit: stopsEarly, into: &truncated)
+        }
+    }
+
+    /// Whether a node leaves off reading a child once it has what it needs, with no
+    /// `LIMIT` in the query to say so.
+    private static func stopsEarly(_ child: PlanNode, under node: PlanNode) -> Bool {
+        switch node.kind {
+        case .mergeJoin:
+            // Once either side has run out, nothing in the other can match.
+            return true
+        case .nestedLoop:
+            // One match answers the question.
+            return node.innerChild?.id == child.id
+                && (node.joinType == "Semi" || node.joinType == "Anti"
+                    || node.raw["Inner Unique"]?.stringValue == "true")
+        default:
+            guard child.parentRelationship == "SubPlan", let name = child.subplanName
+            else { return false }
+            return node.mentions("EXISTS(\(name))")
         }
     }
 

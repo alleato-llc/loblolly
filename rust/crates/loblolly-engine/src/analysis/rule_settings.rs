@@ -17,6 +17,8 @@ pub enum RuleLimit {
     MisestimateRows,
     SeqScanRows,
     SeqScanDiscarded,
+    GrowingScanRows,
+    GrowingScanDiscarded,
     TempMegabytes,
     HeapFetches,
     HeapFetchShare,
@@ -29,6 +31,7 @@ pub enum RuleLimit {
     MemoizeLookups,
     MemoizeHitRatio,
     PlanningTime,
+    PlanningExecution,
     TriggerShare,
     JitShare,
 }
@@ -57,7 +60,7 @@ impl RuleLimit {
 
 /// Every limit, with its rule, its name in the file and its default.
 #[rustfmt::skip]
-const LIMITS: [(RuleLimit, RuleId, &str, f64); 20] = [
+const LIMITS: [(RuleLimit, RuleId, &str, f64); 23] = [
     (RuleLimit::HotspotShare, RuleId::Hotspot, "minShare", 0.25),
     // Or a trivial plan reports "100% of the work" for an index lookup.
     (RuleLimit::HotspotTime, RuleId::Hotspot, "minMs", 1.0),
@@ -66,6 +69,10 @@ const LIMITS: [(RuleLimit, RuleId, &str, f64); 20] = [
     (RuleLimit::MisestimateRows, RuleId::RowMisestimate, "minRows", 100.0),
     (RuleLimit::SeqScanRows, RuleId::SequentialScan, "minRows", 10_000.0),
     (RuleLimit::SeqScanDiscarded, RuleId::SequentialScan, "minDiscardedShare", 0.90),
+    // For every run of the scan: a table of five rows read a thousand times is not
+    // one that grows.
+    (RuleLimit::GrowingScanRows, RuleId::GrowingScan, "minRows", 1_000.0),
+    (RuleLimit::GrowingScanDiscarded, RuleId::GrowingScan, "minDiscardedShare", 0.99),
     (RuleLimit::TempMegabytes, RuleId::TempFiles, "minMegabytes", 1.0),
     (RuleLimit::HeapFetches, RuleId::HeapFetches, "minFetches", 1_000.0),
     (RuleLimit::HeapFetchShare, RuleId::HeapFetches, "minShare", 0.10),
@@ -78,6 +85,8 @@ const LIMITS: [(RuleLimit, RuleId, &str, f64); 20] = [
     (RuleLimit::MemoizeLookups, RuleId::MemoizeIneffective, "minLookups", 1_000.0),
     (RuleLimit::MemoizeHitRatio, RuleId::MemoizeIneffective, "maxHitShare", 0.50),
     (RuleLimit::PlanningTime, RuleId::PlanningDominates, "minMs", 5.0),
+    // Against less than this, any planning at all is the longer of the two.
+    (RuleLimit::PlanningExecution, RuleId::PlanningDominates, "minExecutionMs", 1.0),
     (RuleLimit::TriggerShare, RuleId::TriggerOverhead, "minShare", 0.10),
     (RuleLimit::JitShare, RuleId::JitOverhead, "minShare", 0.20),
 ];

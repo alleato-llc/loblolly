@@ -6,6 +6,7 @@
 
 pub mod analysis;
 pub mod archive;
+pub mod audit;
 pub mod format;
 pub mod layout;
 pub mod model;
@@ -24,6 +25,7 @@ pub use analysis::stats::Stat;
 pub use analysis::summary::PlanSummary;
 pub use layout::PlanLayout;
 pub use model::document::ExplainDocument;
+pub use model::foreign_key::ForeignKey;
 pub use model::kind::NodeKind;
 pub use model::node::{BufferUsage, NodeMetrics, PlanNode};
 pub use model::parser::{parse, ParseError};

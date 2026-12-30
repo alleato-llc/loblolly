@@ -5,13 +5,9 @@ import LoblollyEngine
 /// first and the parts that do not left out.
 struct TextReport {
     let plan: LoadedPlan
-    let width: Int
-    let color: Bool
+    let style: TextStyle
 
-    private enum Ink: String {
-        case plain = "", heading = "1", faint = "2"
-        case good = "32", mild = "36", warning = "33", bad = "31", worst = "1;31"
-    }
+    private typealias Ink = TextStyle.Ink
 
     func text(sections: [Invocation.Section]) -> String {
         let text = sections.map { section in
@@ -104,7 +100,7 @@ struct TextReport {
             if let recommendation = finding.recommendation {
                 lines += wrapped("Try: " + recommendation, ink: .good, indent: 2)
             }
-            return lines
+            return lines + style.index(finding.suggestedIndex, indent: 2)
         }
     }
 
@@ -113,26 +109,12 @@ struct TextReport {
     private func heading(_ text: String) -> String { ink(text, .heading) }
 
     private func wrapped(_ text: String, ink style: Ink = .plain, indent: Int = 0) -> [String] {
-        let margin = String(repeating: " ", count: indent)
-        // Long lines are hard to follow, however wide the window is.
-        return PlainText.wrap(text, width: max(20, min(width, 100) - indent))
-            .map { margin + ink($0, style) }
+        self.style.wrapped(text, style, indent: indent)
     }
 
-    private func ink(_ text: String, _ style: Ink) -> String {
-        let text = PlainText.clean(text)
-        return color && style != .plain ? "\u{1b}[\(style.rawValue)m\(text)\u{1b}[0m" : text
-    }
+    private func ink(_ text: String, _ style: Ink) -> String { self.style.ink(text, style) }
 
-    private func ink(for severity: Severity) -> Ink {
-        switch severity {
-        case .info:     return .plain
-        case .low:      return .mild
-        case .moderate: return .warning
-        case .high:     return .bad
-        case .critical: return .worst
-        }
-    }
+    private func ink(for severity: Severity) -> Ink { Ink(severity) }
 }
 
 /// How a step's time is put into words.

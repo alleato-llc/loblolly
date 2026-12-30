@@ -32,6 +32,7 @@ public enum TLSMode: String, Codable, CaseIterable, Sendable, Identifiable {
 public struct ConnectionSettings: Codable, Sendable, Hashable, Identifiable {
     public var id: UUID = UUID()
     public var name: String = "Local test database"
+    /// A name, an address, or the directory a Unix socket is in.
     public var host: String = "localhost"
     public var port: Int = 55432
     public var database: String = "loblolly"
@@ -43,6 +44,10 @@ public struct ConnectionSettings: Codable, Sendable, Hashable, Identifiable {
     /// `search_path` to set on connect, so unqualified names resolve the way
     /// they do in the user's own session.
     public var searchPath: String = "shop, public"
+    /// The role to run statements as. Nil, or empty, stays the user who connected.
+    /// Optional, as is the next: what was saved before there was one has none.
+    public var role: String?
+    public var sessionSettings: [SessionSetting]?
 
     public init() {}
 
@@ -64,7 +69,11 @@ public struct ConnectionSettings: Codable, Sendable, Hashable, Identifiable {
     public var displayTarget: String { "\(host):\(port)/\(database)" }
 
     /// What makes a console session this connection's and not another's.
-    public var sessionIdentity: String { "\(keychainAccount)#\(tlsMode.rawValue)" }
+    public var sessionIdentity: String {
+        let settings = (sessionSettings ?? []).map { "\($0.name)=\($0.value)" }
+        return ([keychainAccount, tlsMode.rawValue, role ?? ""] + settings)
+            .joined(separator: "#")
+    }
 
     /// Keychain account key. Tied to the identity of the server, not to `id`,
     /// so renaming a connection does not orphan its password.

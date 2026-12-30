@@ -191,7 +191,12 @@ final class AppModel {
                 settings: settings,
                 password: password.isEmpty ? nil : password,
                 collectingRows: rowLimit)
-            let parsed = try ExplainParser.parse(json: run.json, query: sql)
+            var parsed = try ExplainParser.parse(json: run.json, query: sql)
+            if !parsed.triggers.isEmpty {
+                // The finding these add to is still good without them.
+                parsed.unindexedForeignKeys = (try? await service.unindexedForeignKeys(
+                    settings: settings, password: password.isEmpty ? nil : password)) ?? []
+            }
             apply(parsed, queryText: sql, json: run.json)
             queryResult = run.result
             if let result = run.result, result.isEmpty {

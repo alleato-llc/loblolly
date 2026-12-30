@@ -10,6 +10,7 @@ extension RuleID {
         case .hotspot: return "One node does much of the work"
         case .rowMisestimate: return "The row estimate is far off"
         case .sequentialScan: return "A sequential scan throws away most of what it reads"
+        case .growingScan: return "A scan of a small table that will slow down as it grows"
         case .diskSort: return "A sort spills to disk"
         case .hashSpill: return "A hash spills to disk"
         case .tempFiles: return "A node writes temporary files"
@@ -38,6 +39,8 @@ extension RuleLimit {
         case .misestimateRows: return "Rows, at least"
         case .seqScanRows: return "Rows read, at least"
         case .seqScanDiscarded: return "Share thrown away, at least"
+        case .growingScanRows: return "Rows read in one run, at least"
+        case .growingScanDiscarded: return "Share thrown away, at least"
         case .tempMegabytes: return "Written, at least"
         case .heapFetches: return "Visits, at least"
         case .heapFetchShare: return "Visits as a share of rows, at least"
@@ -50,6 +53,7 @@ extension RuleLimit {
         case .memoizeLookups: return "Lookups, at least"
         case .memoizeHitRatio: return "Share answered from the cache, below"
         case .planningTime: return "Planning time, more than"
+        case .planningExecution: return "Execution time, at least"
         case .triggerShare: return "Share of the run, at least"
         case .jitShare: return "Share of the run, at least"
         }
@@ -59,7 +63,7 @@ extension RuleLimit {
     public var unit: String {
         switch self {
         case _ where isShare:             return "%"
-        case .hotspotTime, .planningTime: return "ms"
+        case .hotspotTime, .planningTime, .planningExecution: return "ms"
         case .tempMegabytes:              return "MB"
         default:                          return ""
         }

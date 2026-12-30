@@ -66,6 +66,15 @@ struct FindingRow: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+
+                    if let index = finding.suggestedIndex {
+                        // Selectable, to be copied.
+                        Text(index)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(theme.accent)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.leading, 18)
             }

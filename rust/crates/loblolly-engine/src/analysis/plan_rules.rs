@@ -4,6 +4,7 @@ use super::diagnostic::{Diagnostic, RuleId, Severity};
 use super::rule_settings::RuleLimit;
 use crate::format::{duration, percent};
 use crate::model::document::ExplainDocument;
+use crate::model::foreign_key::ForeignKey;
 
 pub fn findings(document: &ExplainDocument) -> Vec<Diagnostic> {
     let mut findings = Vec::new();
@@ -13,7 +14,10 @@ pub fn findings(document: &ExplainDocument) -> Vec<Diagnostic> {
     };
 
     if let Some(planning) = document.planning_time {
-        if planning > execution && planning > limit(RuleLimit::PlanningTime) {
+        if planning > execution
+            && planning > limit(RuleLimit::PlanningTime)
+            && execution >= limit(RuleLimit::PlanningExecution)
+        {
             findings.push(
                 Diagnostic::new(
                     RuleId::PlanningDominates,
@@ -47,6 +51,10 @@ pub fn findings(document: &ExplainDocument) -> Vec<Diagnostic> {
                     .triggers
                     .iter()
                     .reduce(|worst, t| if t.time > worst.time { t } else { worst });
+            let unindexed = document
+                .unindexed_foreign_keys
+                .iter()
+                .find(|key| worst.is_some_and(|t| t.constraint.as_ref() == Some(&key.name)));
             findings.push(
                 Diagnostic::new(
                     RuleId::TriggerOverhead,
@@ -60,14 +68,22 @@ pub fn findings(document: &ExplainDocument) -> Vec<Diagnostic> {
                         "{} across {} trigger(s). Slowest: {} at {}.",
                         duration(time),
                         document.triggers.len(),
-                        worst.map_or("unknown", |t| &t.name),
+                        worst.map_or("unknown", |t| t.constraint.as_deref().unwrap_or(&t.name)),
                         duration(worst.map(|t| t.time))
                     ),
                 )
-                .advise(
-                    "Trigger time is invisible in the plan tree. Check foreign keys without \
-                     indexes on the referencing side.",
-                )
+                .advise(match unindexed {
+                    Some(key) => format!(
+                        "Trigger time is invisible in the plan tree. Foreign key {} has no index \
+                         on {}, so that table is read in full for every row the key is checked \
+                         for.",
+                        key.name, key.table
+                    ),
+                    None => "Trigger time is invisible in the plan tree. Check foreign keys \
+                             without indexes on the referencing side."
+                        .into(),
+                })
+                .index(unindexed.map(ForeignKey::index))
                 .share(share),
             );
         }

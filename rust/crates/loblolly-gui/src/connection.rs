@@ -18,6 +18,8 @@ pub enum Field {
     Port,
     Database,
     Username,
+    Role,
+    Session,
 }
 
 pub struct ConnectionForm {
@@ -28,6 +30,10 @@ pub struct ConnectionForm {
     /// Kept in memory only, and never in a message.
     pub password: SecretHandle,
     pub tls: TlsMode,
+    /// The role to run a query as. Empty stays the user.
+    pub role: String,
+    /// `name=value`, with commas between them, to set before a query.
+    pub session: String,
 }
 
 impl ConnectionForm {
@@ -43,6 +49,8 @@ impl ConnectionForm {
             username: test.username,
             password,
             tls: test.tls_mode,
+            role: String::new(),
+            session: String::new(),
         }
     }
 
@@ -60,6 +68,8 @@ impl ConnectionForm {
             Field::Port => &mut self.port,
             Field::Database => &mut self.database,
             Field::Username => &mut self.username,
+            Field::Role => &mut self.role,
+            Field::Session => &mut self.session,
         } = text;
     }
 
@@ -70,9 +80,9 @@ impl ConnectionForm {
     /// What to connect with, or what is wrong with the form.
     pub fn settings(&self) -> Result<ConnectionSettings, String> {
         let host = self.host.trim();
-        if host.is_empty() || host.starts_with('/') {
+        if host.is_empty() {
             return Err(
-                "Give the host a name or an address. Unix sockets are not supported.".into(),
+                "Give the host a name, an address, or the directory of a Unix socket.".into(),
             );
         }
         let username = self.username.trim();
@@ -89,6 +99,17 @@ impl ConnectionForm {
         let password = self
             .password
             .with_bytes(|bytes| String::from_utf8_lossy(bytes).into_owned());
+        let session = self.session.split(',').map(str::trim);
+        let session_settings: Result<Vec<_>, String> = session
+            .filter(|setting| !setting.is_empty())
+            .map(|setting| match setting.split_once('=') {
+                Some((name, value)) if !name.trim().is_empty() => {
+                    Ok((name.trim().into(), value.trim().into()))
+                }
+                _ => Err(format!("{setting:?} is not a name=value setting.")),
+            })
+            .collect();
+        let role = self.role.trim();
         Ok(ConnectionSettings {
             host: host.into(),
             port,
@@ -102,6 +123,8 @@ impl ConnectionForm {
                 .is_test_database()
                 .then(|| ConnectionSettings::test_database().search_path)
                 .flatten(),
+            session_settings: session_settings?,
+            role: (!role.is_empty()).then(|| role.into()),
         })
     }
 }

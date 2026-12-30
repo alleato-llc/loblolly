@@ -1,4 +1,4 @@
-use crate::{bare_statement, begin, ConnectionSettings, Error};
+use crate::{assume_role, bare_statement, begin, ConnectionSettings, Error};
 use loblolly_engine::{ServerNotice, ServerStatistics};
 use postgres::error::SqlState;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -48,7 +48,11 @@ fn collect(statement: &str, settings: &ConnectionSettings) -> Result<ServerStati
         return Err(error);
     }
     run("SET LOCAL client_min_messages = log")?;
-    if let Err(error) = run(&format!("PREPARE loblolly_pipeline AS {statement}")) {
+    assume_role(&mut client, settings)?;
+    let prepared = client
+        .execute(&format!("PREPARE loblolly_pipeline AS {statement}"), &[])
+        .map_err(|error| Error::running(&error, 0));
+    if let Err(error) = prepared {
         // The same text has just been explained, so what is wrong is the kind of
         // statement: EXPLAIN takes a few that PREPARE does not.
         if error.has_code(&SqlState::SYNTAX_ERROR) {

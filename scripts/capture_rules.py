@@ -85,6 +85,19 @@ def sequential_scan():
     return before, explain(query)
 
 
+def growing_scan():
+    psql("""
+        CREATE TABLE tenant (id int, name text) WITH (autovacuum_enabled = off);
+        INSERT INTO tenant SELECT i, 'tenant ' || i FROM generate_series(1, 8000) i;
+        ANALYZE tenant;
+    """)
+    query = "SELECT * FROM tenant WHERE id = 5"
+    before = explain(query)
+    # The statement the finding suggests.
+    psql("CREATE INDEX ON tenant (id);")
+    return before, explain(query)
+
+
 def disk_sort():
     query = "SELECT * FROM item ORDER BY scattered"
     # 64MB is what the finding on the first asks for; the tests hold it to that.
@@ -181,7 +194,9 @@ def memoize_ineffective():
 def planning_dominates():
     psql("CREATE UNIQUE INDEX small_id ON small (id); VACUUM ANALYZE small;")
     joins = "".join(f" JOIN small t{n} ON t{n}.id = t{n - 1}.id" for n in range(1, 12))
-    query = f"SELECT 1 FROM small t0{joins} WHERE t0.id = "
+    # Most of the table, or it would run in no time, which is not worth a finding
+    # however long it took to plan.
+    query = f"SELECT count(*) FROM small t0{joins} WHERE t0.id >= "
     settings = "SET join_collapse_limit = 12; SET geqo = off;"
     prepared = (settings + "SET plan_cache_mode = force_generic_plan;"
                 f"PREPARE chain (int) AS {query}$1; EXECUTE chain(1);")
@@ -216,6 +231,7 @@ RULES = {
     "hotspot": hotspot,
     "rowMisestimate": row_misestimate,
     "sequentialScan": sequential_scan,
+    "growingScan": growing_scan,
     "diskSort": disk_sort,
     "hashSpill": hash_spill,
     "tempFiles": temp_files,
