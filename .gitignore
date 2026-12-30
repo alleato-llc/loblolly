@@ -12,6 +12,9 @@ DerivedData/
 xcuserdata/
 .swiftpm/
 Package.resolved
+# But for the terminal tool's: it is a binary that people are given, and what it was
+# built from has to be known. `scripts/dependency_age.py` reads it.
+!swift/Terminal/Package.resolved
 
 # Screenshots dropped into the repo root while reviewing the UI.
 # Scoped to the root on purpose: a bare `*.png` would also swallow icon and

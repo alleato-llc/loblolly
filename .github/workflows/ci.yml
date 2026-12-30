@@ -32,6 +32,7 @@ jobs:
       swift: ${{ steps.filter.outputs.swift }}
       rust: ${{ steps.filter.outputs.rust }}
       site: ${{ steps.filter.outputs.site }}
+      locks: ${{ steps.filter.outputs.locks }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
@@ -55,6 +56,23 @@ jobs:
             site:
               - 'site/**'
               - '.github/workflows/ci.yml'
+            locks:
+              - '**/Cargo.lock'
+              - '**/Package.resolved'
+              - 'site/package-lock.json'
+              - 'scripts/dependency_age.py'
+              - '.github/workflows/ci.yml'
+
+  dependencies:
+    name: No dependency younger than a week
+    needs: changes
+    if: needs.changes.outputs.locks == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./scripts/dependency_age.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   rust:
     name: Rust engine and terminal tool
@@ -163,7 +181,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [changes, rust, window, swift, site]
+    needs: [changes, dependencies, rust, window, swift, site]
     if: always()
     runs-on: ubuntu-latest
     steps:
