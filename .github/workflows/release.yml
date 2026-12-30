@@ -1,0 +1,103 @@
+name: Release
+
+# Builds the terminal tools for a tag like v0.1.0 and puts them in a draft release
+# with their checksums. A draft, so that somebody looks before anybody downloads.
+#
+# Run by hand, it builds the same files and leaves them with the run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust, ${{ matrix.target }}
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-26 }
+          - { target: x86_64-apple-darwin, os: macos-26 }
+          # The oldest image there is, for the oldest glibc. They link to the
+          # system's OpenSSL 3.
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: >
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+          -p loblolly-cli --target ${{ matrix.target }}
+      - name: Pack
+        run: |
+          name=loblolly-rust-${{ matrix.target }}
+          mkdir "$name"
+          cp rust/target/${{ matrix.target }}/release/loblolly LICENSE "$name"
+          tar -czf "$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loblolly-rust-${{ matrix.target }}
+          path: loblolly-rust-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  swift:
+    name: Swift, macOS
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: loblolly }
+      # The terminal tool is built on the sibling tint checkout.
+      - uses: actions/checkout@v7
+        with: { repository: alleato-llc/tint, path: tint }
+      - name: Build
+        run: >
+          swift build -c release --arch arm64 --arch x86_64
+          --package-path loblolly/swift/Terminal
+      - name: Pack
+        run: |
+          name=loblolly-swift-macos-universal
+          mkdir "$name"
+          cp loblolly/swift/Terminal/.build/apple/Products/Release/loblolly loblolly/LICENSE "$name"
+          tar -czf "$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loblolly-swift-macos-universal
+          path: loblolly-swift-macos-universal.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Checksums, and a draft release
+    needs: [rust, swift]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to make the release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Checksums
+        working-directory: files
+        run: |
+          sha256sum -- *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: files/SHA256SUMS
+      - name: Draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY"
+          --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
